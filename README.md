@@ -24,6 +24,7 @@ npm test            # verify all committed test vectors (changes nothing)
 npm run gen:all     # regenerate all test vectors
 npm run check:merkle   # check the SHoC Merkle tree algorithms (see shoc/README.md)
 npm run check:shoc     # check SHoC salt derivation and proof value encoding
+npm run export:qr      # export SHoC vectors in the VC-DI-Quantum-Resistant layout
 ```
 
 To regenerate one approach, use `npm run gen:sic`, `gen:shoc` or `gen:bbs`. To regenerate only some examples, add `--example`:

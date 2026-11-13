@@ -1,0 +1,46 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/credentials/v2",
+    "https://w3id.org/citizenship/v4rc1"
+  ],
+  "type": [
+    "VerifiableCredential",
+    "EmploymentAuthorizationDocumentCredential"
+  ],
+  "issuer": {
+    "id": "did:key:zDnaegE6RR3atJtHKwTRTWHsJ3kNHqFwv7n9YjTgmU7TyfU76",
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2NgUPr/HwADaAIhG61j/AAAAABJRU5ErkJggg=="
+  },
+  "credentialSubject": {
+    "type": [
+      "Person",
+      "EmployablePerson"
+    ],
+    "givenName": "JOHN",
+    "additionalName": "JACOB",
+    "familyName": "SMITH",
+    "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2Ng+M/wHwAEAQH/7yMK/gAAAABJRU5ErkJggg==",
+    "gender": "Male",
+    "residentSince": "2015-01-01",
+    "birthCountry": "Bahamas",
+    "birthDate": "1999-07-17",
+    "employmentAuthorizationDocument": {
+      "type": "EmploymentAuthorizationDocument",
+      "identifier": "83627465",
+      "lprCategory": "C09",
+      "lprNumber": "999-999-999"
+    }
+  },
+  "name": "Employment Authorization Document",
+  "description": "Example Employment Authorization Document.",
+  "validFrom": "2019-12-03T00:00:00Z",
+  "validUntil": "2029-12-03T00:00:00Z",
+  "proof": {
+    "type": "DataIntegrityProof",
+    "cryptosuite": "falcon512-sd-2024",
+    "created": "2026-04-15T23:36:38Z",
+    "verificationMethod": "did:key:urCQJjNUc-k6X0bvWIxp2p3VqhYLhiZ7dAxp1O4sgNX5mEBNFZ3iYopETaw3ZUtHfZbycHmQl_Rjgj1-cUNpQeAwYl2gW9QYtQCQBT1DdocpQxApos-ZLBpqvGcvGHxnKUlrugOYXwe_4LpOkhLIMAsXeiSTVPaXVmii_cruYp98AE0WVFU6hpbnNlCOKBkxFqdW19QZ8qR51qoJqMKGeTIqmJCF50I2CsCm2eRq60JUcN7dk3cazXoMtKU_YOA8vA_2X2qNPHrhpuXtPw4Qbom0mOandM51FO47rakCoGMgXg7l_vcC38KvDkKyIJPsnpbzmiDoJZK9iWYdGCiruOZlx8VMDqpyd7shQYXw5njUi5Z0DOZU8Kk9MFiiG9PwAAMcdad9nfFEGTaD7sjfV4BIcBzWE4H4euWenzpbvnERQN2RtsnM-SZo9zWQdljcRZyBeYkD8MIDrkk1Z05njmgw_IK4jgludKBj7ihrEzlOaq8mxLEOi_P3q62F5mgRm8FnG-GexQZQDbjGqzcPSJGw9kEo3sB7g2A3s97iszIxQoSrna8Rdl3r6mdWX-TIydwqLIRGhrfJhKk8XQnrXyt1SySEEG6YM2ON2oVy1E1Nxv36rYoRc379Fp-OtYcCwWn1nTMayRq07p8wHqJ9OncHi1ytgTQN7myPxHzzqhyvue7BkzDEcUy25bfmhQicmTy3Upw1IgDrJXMKrb68t1aJ1Ypc5nAI1kfscrSbAAOCDwUSgNTbpL2mQhhaRNSnRlXCRNcptbn9d7TkCcO7yDBQdgeDrtlT5K0nDISZJsPNGCk0nNU2sgZwH2mbqfdaEGoNSYPE0eRCRpbJYloZrx7rlx7MVxteToF7iGNsjLqEGNTjiuG_AXxWXmuS1bSbLtEThADQUdjymUzDkarmbH_xY4X13f-KCUejGl8YEmFw60imKKBmpvaklKYnTNYjN5_WR8mYihBDiqbApYumnQCM7vIQDGuOFsxW5vGkeiWKYnPmw94brGf3q9E6SOSlFTGHiw_KdthKAAA3UYv6axebtIxl2KtHDzSqnSV4FrBI8JRSn2MhrP5VYnXh9nA9F3eEUx-Eme6JOZeIZGpde2dXXxg2sSoVFP1eNNkZhBf1lu414-KI41p8rDeuagkSekThSi7sdxzeF49bMiN1zJg3aNgEfQ0Fhm8Wm7TdNVeowG8k",
+    "proofPurpose": "assertionMethod",
+    "proofValue": "u2V0ShlkCmjmRYY_pmo-UIEl7JG9zWyegGQeKnTymsqABrsC54H5oC69EQ5IqEZF498shihNiyRQ4XhbpB_Rt6rYsu91Pn6VvFEVv5bwYRuDGZW_UgyTWHf3nQEj3lR9Nhq_z90QMI2EtT2h1NonUflvWU8ieVi83rwwSx0dS99SEgNWSNnpCyhGpNsFpVXWOZE5uSz65N10JEGn8IPs_VZLWXFacWfnopj6kuIurj3SPhkAYflQ5w6LrnI1BSovTt37pnNppgv25EBoHMsyho6YRrUfx2_b1-HXwjOP5EliU1INRpKLNMEi64pS82yyqgqye17I3hHAwW7rxxveh2CStMY9YutJZrAhwq7QZoIGR1SP3aIrocPjHwRlTqK2G53JPftk-I0qE4B_UCkjFxgsuhyC2sAOHyIrCnW-Uaad3sVk-p--excp0VrU_R9215Gs51hxHKgcXMmWTn8-onWD8eTwtBFRre91yfQUzkjPa0nObw0OI2qwMDOM8lvFa76SaLwfOPoeutSeDU6k8ybPC50Bc3VwyMz5IqWfeOpt4C7l23kNJdkfnpd5z9y_WfsvNhhjqjFsQh_mVpU9yjRP5_NSQiJK0zSkoVhlCOff-vlsJaMXa2pd1FMPSMo2uMntVo9aMuQl2PTIN6g7PTvlmuqiRs4vFZatPoDytjRpIOJsOLSZmJ1K4Eulw6FvUnHQ7TOISH4wdjvbVoQ4zSx45Gfx6tGiga_tPVEuT7KK2TGAJXkFueJZdTtFXWzJMI6duLJAozqf8_3C6a5dRhF_2i88ic5JULPKKGyjKxxq6ej03rSMp4iCQMT9MOmiflEifxktScdE-pVCzJwXuyEVRQ-kBxB4-TAtM904wpfWIJDOq3AAAAAAAAAAAAAAAAFggABEiM0RVZneImaq7zN3u_wARIjNEVWZ3iJmqu8zd7v9YIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fFFgg0vtW23EnjEjFZegNmrc-A9Vqg0zBLglNEKdcUnQXhj6BZy9pc3N1ZXI"
+  }
+}

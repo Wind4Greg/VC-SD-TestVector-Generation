@@ -44,6 +44,10 @@ Base proof verification (step 3) is a holder-side check, since the spec defines 
 * `npm run check:merkle` ([tools/merkleCheck.js](../tools/merkleCheck.js)) compares `merkle.js` against a local checkout of [SimpleMerkle](https://github.com/Wind4Greg/SimpleMerkle) over about ten thousand tree sizes and disclosure sets. It also checks the spec's examples and invariants, the empty and single-leaf trees, and malformed proofs. By default it looks for SimpleMerkle in `../SelectiveDisclosure/SimpleMerkle` beside this repo; use `--simple-merkle <dir>` to point elsewhere. Without SimpleMerkle the comparison is skipped and the other checks still run.
 * `npm run check:shoc` ([tools/shocCheck.js](../tools/shocCheck.js)) checks the salt derivation against Node's own HMAC, round-trips both proof values, and checks that malformed proof values are rejected.
 
+## Exporting to VC-DI-Quantum-Resistant
+
+`npm run export:qr` ([tools/exportQRSpec.js](../tools/exportQRSpec.js)) writes the `employ` vectors to `shoc/output/qr-spec/`, laid out like the spec's `testVectors/` directory (`inputs/` and `pqc-sd/`). It splits each suite's outputs into a part common to all three suites (`pqc-sd/common-outputs/`) and signature-specific parts (`specificHashes.json` with `proofHash` and `toSign`, and `specificSignatures.json`). If the common parts are not identical across the suites, it stops with an error. To update the spec, copy the whole directory: `cp -r shoc/output/qr-spec/. <spec repo>/testVectors/`. Use `--out <dir>` to write somewhere else.
+
 ## Proof values
 
 | Proof | Header bytes | CBOR components |

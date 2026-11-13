@@ -1,0 +1,46 @@
+{
+  "treeSize": 20,
+  "leafIndexes": [
+    0,
+    1,
+    8,
+    13,
+    14,
+    15
+  ],
+  "filteredSalts": [
+    "9f0cd9b94097fe4929918d2b8942b344",
+    "c432e059c378eef7fe2f1181a4050836",
+    "fa3762f4ae812907b5b0f25da4dc60a0",
+    "d8c4c02accb6d6548dbe9f751da45bc0",
+    "5b364814fb7f740c677f3b992347eb19",
+    "15ac68a42c14d01dd868dbb043711c27"
+  ],
+  "subtreeProof": [
+    "8e83d17ea1230da27698659d5e5b02fb87eea9fc65b5dbbd4ad046f64332096d",
+    "338a50dc826bf2d8344ef87f89c3cd58b542ebe9c228a8b592c2bcb01eb59903",
+    "3f8a780704600e40345467e0e9bea00445c8fe14d94ca21e962687ff41a50848",
+    "75cd3664034938bd281e7183dce37ab73f4244de5e4d8d0246943906793382a9",
+    "a163cc771bdd83fccce41fa73819c5b21cb97002e9b11b78ec60ecf064de44e4",
+    "ee6adff105c56c997642fb0e9e50fd2a4c2c16744aaa3e8ea304f2d7b7623eb1"
+  ],
+  "labelMap": {
+    "dataType": "Map",
+    "value": [
+      [
+        "c14n0",
+        "b0"
+      ],
+      [
+        "c14n1",
+        "b1"
+      ]
+    ]
+  },
+  "mandatoryIndexes": [
+    0,
+    4,
+    5,
+    7
+  ]
+}
