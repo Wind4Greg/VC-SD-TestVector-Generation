@@ -7,9 +7,15 @@
       node tools/exportQRSpec.js [--example <name>] [--out <dir>]
 
     Writes <out>/inputs/ and <out>/pqc-sd/ (default out: shoc/output/qr-spec),
-    matching the spec's testVectors/ directory, so updating the spec is a
-    single copy:
-      cp -r shoc/output/qr-spec/. <spec repo>/testVectors/
+    matching the spec's testVectors/ directory. To update the spec, export
+    straight into it:
+      node tools/exportQRSpec.js --out <spec repo>/testVectors
+
+    The spec also has SHoC vectors for suites this repo doesn't generate
+    (sqisign1-sd-2024, maintained separately). The shared files
+    pqc-sd/specificHashes.json and pqc-sd/specificSignatures.json are merged
+    rather than overwritten: entries for other suites already in <out> are
+    kept. Don't `cp` the default output over the spec, which would drop them.
 
     Per-suite outputs are split into a common part (identical across the
     three suites) and signature-specific parts (proofHash, toSign,
@@ -66,6 +72,19 @@ function commonPart (bySuite, specificKeys, description) {
   return parts[0]
 }
 const perSuite = (bySuite, pick) => Object.fromEntries(SUITES.map((s, i) => [s, pick(bySuite[i])]))
+
+// Write a per-suite file, keeping entries for other suites already in <out>
+async function writeMerged (rel, bySuite) {
+  let existing = {}
+  try {
+    existing = JSON.parse(await readFile(path.join(outDir, rel), 'utf8'))
+  } catch {
+    // no existing file
+  }
+  const kept = Object.keys(existing).filter(k => !SUITES.includes(k))
+  if (kept.length > 0) console.log(`${rel}: kept existing entries for ${kept.join(', ')}`)
+  await write(rel, { ...existing, ...bySuite })
+}
 const loadAll = file => Promise.all(SUITES.map(s => suiteFile(s, file)))
 
 // Inputs
@@ -85,7 +104,7 @@ if (treeSize !== merkleData.treeSize || merkleRoot !== merkleData.merkleRoot) {
 await write('pqc-sd/common-outputs/addMandatoryHash.json', { mandatoryHash })
 
 // Base proof: signature-specific outputs
-await write('pqc-sd/specificHashes.json',
+await writeMerged('pqc-sd/specificHashes.json',
   perSuite(hashData, ({ proofHash, toSign }) => ({ proofHash, toSign })))
 for (const s of SUITES) {
   await write(`pqc-sd/${s}/addSignedSDBase.json`, await suiteFile(s, 'addSignedSDBase.json'))
@@ -108,7 +127,7 @@ SUITES.forEach((s, i) => {
     throw new Error(`${s}: disclosure signature differs from the base proof signature`)
   }
 })
-await write('pqc-sd/specificSignatures.json', perSuite(disclosure, ({ signature }) => ({ signature })))
+await writeMerged('pqc-sd/specificSignatures.json', perSuite(disclosure, ({ signature }) => ({ signature })))
 for (const s of SUITES) {
   await write(`pqc-sd/${s}/derivedRevealDocument.json`, await suiteFile(s, 'derivedRevealDocument.json'))
 }

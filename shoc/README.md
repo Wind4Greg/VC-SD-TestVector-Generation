@@ -46,7 +46,7 @@ Base proof verification (step 3) is a holder-side check, since the spec defines 
 
 ## Exporting to VC-DI-Quantum-Resistant
 
-`npm run export:qr` ([tools/exportQRSpec.js](../tools/exportQRSpec.js)) writes the `employ` vectors to `shoc/output/qr-spec/`, laid out like the spec's `testVectors/` directory (`inputs/` and `pqc-sd/`). It splits each suite's outputs into a part common to all three suites (`pqc-sd/common-outputs/`) and signature-specific parts (`specificHashes.json` with `proofHash` and `toSign`, and `specificSignatures.json`). If the common parts are not identical across the suites, it stops with an error. To update the spec, copy the whole directory: `cp -r shoc/output/qr-spec/. <spec repo>/testVectors/`. Use `--out <dir>` to write somewhere else.
+`npm run export:qr` ([tools/exportQRSpec.js](../tools/exportQRSpec.js)) writes the `employ` vectors to `shoc/output/qr-spec/`, laid out like the spec's `testVectors/` directory (`inputs/` and `pqc-sd/`). It splits each suite's outputs into a part common to all three suites (`pqc-sd/common-outputs/`) and signature-specific parts (`specificHashes.json` with `proofHash` and `toSign`, and `specificSignatures.json`). If the common parts are not identical across the suites, it stops with an error. To update the spec, export straight into it: `node tools/exportQRSpec.js --out <spec repo>/testVectors`. The spec also has SHoC vectors for `sqisign1-sd-2024`, which are maintained separately. `specificHashes.json` and `specificSignatures.json` are therefore merged: entries for other suites already in the target are kept. Don't `cp` `shoc/output/qr-spec/` over the spec, because that would drop them.
 
 ## Proof values
 
