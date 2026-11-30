@@ -1,17 +1,20 @@
 {
   "slh128s": {
-    "publicKeyHex": "4834a55ff26a17f3947a265bc421093a629d2e863381f8f9f6d64f707cf2e95b",
-    "secretKeyHex": "765d610794caa0dd67472ed92b8ec0b23c1d57c8ed25a9147be7dcd5dca241fb4834a55ff26a17f3947a265bc421093a629d2e863381f8f9f6d64f707cf2e95b",
-    "publicKeyMultibase": "uoCRINKVf8moX85R6JlvEIQk6Yp0uhjOB-Pn21k9wfPLpWw"
+    "publicKeyHex": "56d87a227374626a92a9dabc0f5e14c7a5b5be863dbbf01e76c5a301fa35025d",
+    "secretKeyHex": "6eb43d5549dfba08cf7007f8c75bdbc9b38cbf194ac3529e24978ff604402fdb56d87a227374626a92a9dabc0f5e14c7a5b5be863dbbf01e76c5a301fa35025d",
+    "publicKeyMultibase": "uoCRW2Hoic3RiapKp2rwPXhTHpbW-hj278B52xaMB-jUCXQ",
+    "secretKeyMultibase": "unSZutD1VSd-6CM9wB_jHW9vJs4y_GUrDUp4kl4_2BEAv21bYeiJzdGJqkqnavA9eFMeltb6GPbvwHnbFowH6NQJd"
   },
   "slh192s": {
-    "publicKeyHex": "3ab5382cdf40bc27991bfa72a5dd84e07ba416b5dbfacd98cee2e7c9f4e765cc357b6f90529c1a876a6d9cd15c7b3897",
-    "secretKeyHex": "d9defb4cb34e8f8240c2c11adcc1925a2505d5b31b51ca25362b81495c378fdc47cb334f2fda81e64fc7709468caf6f33ab5382cdf40bc27991bfa72a5dd84e07ba416b5dbfacd98cee2e7c9f4e765cc357b6f90529c1a876a6d9cd15c7b3897",
-    "publicKeyMultibase": "upCQ6tTgs30C8J5kb-nKl3YTge6QWtdv6zZjO4ufJ9OdlzDV7b5BSnBqHam2c0Vx7OJc"
+    "publicKeyHex": "f15e910d9449a1f768120f85dd5954d8dddd1c7386ea76f6edd9c729cc6257bf720cde4db5a5fa4a0baef6034f135335",
+    "secretKeyHex": "11a6cd82afaa51dda0c9bc833b29a823d2a673059722c14374a57d86124a4f87610c4e989b859471b3c286f872165475f15e910d9449a1f768120f85dd5954d8dddd1c7386ea76f6edd9c729cc6257bf720cde4db5a5fa4a0baef6034f135335",
+    "publicKeyMultibase": "upCTxXpENlEmh92gSD4XdWVTY3d0cc4bqdvbt2ccpzGJXv3IM3k21pfpKC672A08TUzU",
+    "secretKeyMultibase": "uoSYRps2Cr6pR3aDJvIM7Kagj0qZzBZciwUN0pX2GEkpPh2EMTpibhZRxs8KG-HIWVHXxXpENlEmh92gSD4XdWVTY3d0cc4bqdvbt2ccpzGJXv3IM3k21pfpKC672A08TUzU"
   },
   "slh256s": {
-    "publicKeyHex": "85c054c85341fd81d1098e724f9bb4f81d6f701b157a7e5f795dcfce5330b9d9464599d7e1433a9f4060355e4132b5bd3f4702ed254d11463c37255df98b44fe",
-    "secretKeyHex": "9c9e70ee42556d517568995870d9eacfb015598361bc2b06d07bd6424158ee9ca33838aea2d4e4bfc3384258fcfd142753115522fdff8d66e440b46d5b7248e085c054c85341fd81d1098e724f9bb4f81d6f701b157a7e5f795dcfce5330b9d9464599d7e1433a9f4060355e4132b5bd3f4702ed254d11463c37255df98b44fe",
-    "publicKeyMultibase": "uqCSFwFTIU0H9gdEJjnJPm7T4HW9wGxV6fl95Xc_OUzC52UZFmdfhQzqfQGA1XkEytb0_RwLtJU0RRjw3JV35i0T-"
+    "publicKeyHex": "cf0a695d0b620265e3bdfd2ee416777af05cf724b6502cf70be12fae343413ea20da7a89efdaac3996ff74cf1d9f813d5eafb443a112260b62a0ae83ecb9a59a",
+    "secretKeyHex": "47c612c41593cf9e14c6d7500ad532fd0dc420efa8c2fff2782ede0fc57a91c1aef00d595eb18f8a76f8d83456f92eb3aa99f9fcec5e98ae8ce7de73796aeadfcf0a695d0b620265e3bdfd2ee416777af05cf724b6502cf70be12fae343413ea20da7a89efdaac3996ff74cf1d9f813d5eafb443a112260b62a0ae83ecb9a59a",
+    "publicKeyMultibase": "uqCTPCmldC2ICZeO9_S7kFnd68Fz3JLZQLPcL4S-uNDQT6iDaeonv2qw5lv90zx2fgT1er7RDoRImC2KgroPsuaWa",
+    "secretKeyMultibase": "upSZHxhLEFZPPnhTG11AK1TL9DcQg76jC__J4Lt4PxXqRwa7wDVlesY-KdvjYNFb5LrOqmfn87F6Yrozn3nN5aurfzwppXQtiAmXjvf0u5BZ3evBc9yS2UCz3C-EvrjQ0E-og2nqJ79qsOZb_dM8dn4E9Xq-0Q6ESJgtioK6D7Lmlmg"
   }
 }
