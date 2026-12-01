@@ -18,15 +18,21 @@
     5. Malformed and tampered proofs must fail.
     6. VerifySubtreeProof is sparse: verifying against a tree of 2^24 leaves
        takes milliseconds.
+    7. SHA-384 (mldsa65-sd-2024): SimpleMerkle only uses SHA-256, so roots
+       are compared against an independent MTH written directly on Node's
+       crypto module, and the spec-side checks of part 1 and some of the
+       tamper checks of part 5 are repeated with SHA-384.
 
     Exits non-zero if any check fails.
 */
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { sha256 } from '@noble/hashes/sha256'
 import { bytesToHex, concatBytes } from '@noble/hashes/utils'
+import { getHash } from '../lib/hashes.js'
 import { repoRoot } from '../lib/paths.js'
 import {
   computeTreeShape, createSubtreeProof, expectedProofLength, leafHash, mth,
@@ -57,21 +63,23 @@ const hex = arrays => arrays.map(bytesToHex)
 const sameBytes = (a, b) => bytesToHex(a) === bytesToHex(b)
 const sameList = (a, b) => JSON.stringify(hex(a)) === JSON.stringify(hex(b))
 
-// Test data: statement j is "L<j>", salt j is the first 16 bytes of
-// sha256("salt<j>"). SimpleMerkle takes the raw leaf data salt || statement.
+// Test data: statement j is "L<j>", salt j is the first half (16 bytes for
+// SHA-256) of H("salt<j>"). SimpleMerkle takes the raw leaf data
+// salt || statement.
 const te = new TextEncoder()
-function makeLeaves (n) {
+function makeLeaves (n, hash = 'sha256') {
+  const { fn, outputLength } = getHash(hash)
   const salts = []
   const statements = []
   for (let j = 0; j < n; j++) {
-    salts.push(sha256(te.encode(`salt${j}`)).slice(0, 16))
+    salts.push(fn(te.encode(`salt${j}`)).slice(0, outputLength / 2))
     statements.push(`L${j}`)
   }
   return {
     statements,
     salts,
     rawData: statements.map((s, j) => concatBytes(salts[j], te.encode(s))),
-    leafHashes: statements.map((s, j) => leafHash(salts[j], s))
+    leafHashes: statements.map((s, j) => leafHash(salts[j], s, hash))
   }
 }
 
@@ -101,13 +109,13 @@ function nameToRange (name) {
 }
 
 // Spec-side checks for one (treeSize, leafIndexes) case.
-function checkCase (n, selected, leaves) {
-  const label = `n=${n} selected=[${selected}]`
-  const proof = createSubtreeProof(n, selected, leaves.leafHashes)
+function checkCase (n, selected, leaves, hash = 'sha256') {
+  const label = `${hash} n=${n} selected=[${selected}]`
+  const proof = createSubtreeProof(n, selected, leaves.leafHashes, hash)
   const names = subtreeProofNames(n, selected)
-  const root = mth(leaves.leafHashes)
+  const root = mth(leaves.leafHashes, hash)
   const disclosed = selected.map(j => leaves.leafHashes[j])
-  check(sameBytes(verifySubtreeProof(n, selected, disclosed, proof), root),
+  check(sameBytes(verifySubtreeProof(n, selected, disclosed, proof, hash), root),
     `${label}: verifySubtreeProof reconstructs the root`)
   check(expectedProofLength(n, selected) === proof.length,
     `${label}: expectedProofLength matches proof length`)
@@ -122,7 +130,7 @@ function checkCase (n, selected, leaves) {
   const undisclosed = [...Array(n).keys()].filter(j => !selected.includes(j))
   check(JSON.stringify(covered) === JSON.stringify(undisclosed),
     `${label}: proof subtrees are disjoint and cover exactly the undisclosed leaves`)
-  check(names.every((name, i) => sameBytes(proof[i], mth(leaves.leafHashes.slice(...nameToRange(name))))),
+  check(names.every((name, i) => sameBytes(proof[i], mth(leaves.leafHashes.slice(...nameToRange(name)), hash))),
     `${label}: each proof value is the MTH of its named subtree`)
   return { proof, names, root }
 }
@@ -273,6 +281,75 @@ check(decompositionOk, 'n=1..2000: perfect subtree sizes are the set bits of tre
   const ms = performance.now() - start
   check(ms < 1000, `sparse verification of a 2^24 leaf tree took ${ms.toFixed(1)} ms`)
   console.log(`Sparse check: 2^24 leaves, 3 disclosed, proof length ${proofLength}, verified in ${ms.toFixed(1)} ms.`)
+}
+
+// 7. SHA-384
+{
+  const hash = 'sha384'
+  // Independent reference: RFC 9162-style MTH over the raw leaf data
+  // (salt || statement), written directly on node:crypto.
+  const nodeHash = (...parts) => {
+    const h = createHash('sha384')
+    for (const p of parts) h.update(p)
+    return new Uint8Array(h.digest())
+  }
+  const referenceMth = raw => {
+    if (raw.length === 0) return nodeHash()
+    if (raw.length === 1) return nodeHash(Uint8Array.of(0), raw[0])
+    let k = 1
+    while (k * 2 < raw.length) k *= 2
+    return nodeHash(Uint8Array.of(1), referenceMth(raw.slice(0, k)), referenceMth(raw.slice(k)))
+  }
+
+  check(sameBytes(mth([], hash), nodeHash()), 'sha384 n=0: MTH is SHA-384 of the empty input')
+  let sameRoots = true
+  for (let n = 0; n <= 100; n++) {
+    const leaves = makeLeaves(n, hash)
+    if (n > 0 && leaves.leafHashes.some(h => h.length !== 48)) sameRoots = false
+    if (!sameBytes(mth(leaves.leafHashes, hash), referenceMth(leaves.rawData))) sameRoots = false
+  }
+  check(sameRoots, 'sha384 n=0..100: 48-byte leaf hashes, roots match the node:crypto reference')
+
+  // Spec-side checks: every subset for small trees, random subsets for larger
+  let sha384Cases = 0
+  for (let n = 1; n <= 10; n++) {
+    const leaves = makeLeaves(n, hash)
+    for (let mask = 0; mask < 2 ** n; mask++) {
+      const selected = [...Array(n).keys()].filter(j => mask & (1 << j))
+      checkCase(n, selected, leaves, hash)
+      sha384Cases++
+    }
+  }
+  for (const n of [20, 33, 100, 257]) {
+    const leaves = makeLeaves(n, hash)
+    for (let i = 0; i < 20; i++) {
+      checkCase(n, randomSubset(n), leaves, hash)
+      sha384Cases++
+    }
+  }
+  console.log(`Checked ${sha384Cases} SHA-384 (treeSize, leafIndexes) cases.`)
+
+  // Tamper checks, and SHA-256 and SHA-384 trees don't mix
+  const n = 20
+  const selected = [0, 1, 8, 13, 14, 15] // as in the employ test vectors
+  const leaves = makeLeaves(n, hash)
+  const proof = createSubtreeProof(n, selected, leaves.leafHashes, hash)
+  const root = mth(leaves.leafHashes, hash)
+  const disclosed = selected.map(j => leaves.leafHashes[j])
+  check(proof.length === 6 && proof.every(p => p.length === 48), 'sha384 n=20: six 48-byte proof values')
+  const badLeaves = disclosed.slice()
+  badLeaves[2] = leafHash(leaves.salts[8], 'tampered statement', hash)
+  check(!sameBytes(verifySubtreeProof(n, selected, badLeaves, proof, hash), root), 'sha384: tampered disclosed leaf gives a different root')
+  const badProof = proof.slice()
+  badProof[3] = badProof[3].slice()
+  badProof[3][0] ^= 1
+  check(!sameBytes(verifySubtreeProof(n, selected, disclosed, badProof, hash), root), 'sha384: tampered proof value gives a different root')
+  check(throws(() => verifySubtreeProof(n, selected, disclosed, proof.slice(1), hash)), 'sha384: missing proof value rejected')
+  check(!sameBytes(verifySubtreeProof(n, selected, disclosed, proof, 'sha256'), root),
+    'sha384 proof verified with SHA-256 does not give the root')
+  const sha256Leaves = makeLeaves(n)
+  check(!sameBytes(mth(sha256Leaves.leafHashes), root) && mth(sha256Leaves.leafHashes).length === 32,
+    'SHA-256 tree of the same statements has a different, 32-byte root')
 }
 
 console.log(`\n${passed} checks passed, ${failed} failed.`)

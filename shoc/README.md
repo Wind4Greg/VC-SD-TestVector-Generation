@@ -41,8 +41,8 @@ Base proof verification (step 3) is a holder-side check, since the spec defines 
 
 [merkle.js](merkle.js) is written from the spec text, and verification is sparse, as the spec requires: it never builds a tree of `treeSize` nodes. Two check scripts test these files:
 
-* `npm run check:merkle` ([tools/merkleCheck.js](../tools/merkleCheck.js)) compares `merkle.js` against a local checkout of [SimpleMerkle](https://github.com/Wind4Greg/SimpleMerkle) over about ten thousand tree sizes and disclosure sets. It also checks the spec's examples and invariants, the empty and single-leaf trees, and malformed proofs. By default it looks for SimpleMerkle in `../SelectiveDisclosure/SimpleMerkle` beside this repo; use `--simple-merkle <dir>` to point elsewhere. Without SimpleMerkle the comparison is skipped and the other checks still run.
-* `npm run check:shoc` ([tools/shocCheck.js](../tools/shocCheck.js)) checks the salt derivation against Node's own HMAC, round-trips both proof values, and checks that malformed proof values are rejected.
+* `npm run check:merkle` ([tools/merkleCheck.js](../tools/merkleCheck.js)) compares `merkle.js` against a local checkout of [SimpleMerkle](https://github.com/Wind4Greg/SimpleMerkle) over about ten thousand tree sizes and disclosure sets. It also checks the spec's examples and invariants, the empty and single-leaf trees, and malformed proofs. SimpleMerkle only uses SHA-256, so SHA-384 roots are compared against an independent implementation on Node's `crypto` module, and the spec-side checks are repeated with SHA-384. By default it looks for SimpleMerkle in `../SelectiveDisclosure/SimpleMerkle` beside this repo; use `--simple-merkle <dir>` to point elsewhere. Without SimpleMerkle the comparison is skipped and the other checks still run.
+* `npm run check:shoc` ([tools/shocCheck.js](../tools/shocCheck.js)) checks the salt derivation against Node's own HMAC, round-trips both proof values, and checks that malformed proof values are rejected, for both SHA-256 and SHA-384 (salt and hash lengths, salt seed limits).
 
 ## Exporting to VC-DI-Quantum-Resistant
 
