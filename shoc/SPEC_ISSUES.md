@@ -83,8 +83,8 @@ Status values: **open** (not yet raised), **raised** (link to the GitHub issue o
 
 Reviewed against `w3c/vc-di-quantum-resistant` main at `358e9ca`.
 
-- **The SD cryptosuite table has no hash column.** The instantiate step for SD suites sets `approach`, `hashName`, `sigFunc` and `verifyFunc` "as indicated in the corresponding column in the [SDCryptosuiteTable]", but the table only has Name, SD Approach, Signature Algorithm, Signature Length and Details. Fix: add a Hash column (and the `mldsa65-sd-2024` row with SHA-384).
-- **Commented-out table typo:** the `mldsa87-jcs-2024` row gives SHA-256, where ML-DSA-87 (category 5) uses SHA-512, as the `mldsa87-rdfc-2024` row has.
+- **The SD cryptosuite table has no hash column.** The instantiate step for SD suites sets `approach`, `hashName`, `sigFunc` and `verifyFunc` "as indicated in the corresponding column in the [SDCryptosuiteTable]", but the table only has Name, SD Approach, Signature Algorithm, Signature Length and Details. Fix: add a Hash column (and the `mldsa65-sd-2024` row with SHA-384). **Status:** raised in [#51](https://github.com/w3c/vc-di-quantum-resistant/pull/51) (branch `update-test-vectors`, commit 34a4484), which adds the Hash column with SHA-256 for `mldsa44`, `slhdsa128`, `falcon512` and `sqisign1`, and the `mldsa65-sd-2024` row with SHA-384.
+- **Commented-out table typo (mistaken):** this note said the `mldsa87-jcs-2024` row gives SHA-256 instead of SHA-512. **Status:** no change. Both commented-out `mldsa87` rows give SHA-512 at `358e9ca`, on main and on `update-test-vectors`, and no commit of `index.html` has SHA-256 there.
 
 ## Related, outside the spec
 
