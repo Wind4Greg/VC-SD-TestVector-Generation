@@ -53,7 +53,7 @@ Status values: **open** (not yet raised), **raised** (link to the GitHub issue o
 - **How:** parsing `mldsa65-sd-2024` proofs, whose roots and proof values are 48 bytes and salts 24 bytes.
 - **Suggested fix:** the same as item 4. Make `cryptosuite` an input of both algorithms, and pass it from Add Derived Proof and Verify Derived Proof (`|proof|.cryptosuite`). The lengths then come from the cryptosuite's hash.
 - **Here:** [proofValue.js](proofValue.js) takes the hash as an option.
-- **Status:** fix on branch `sd-hash-lengths`, together with item 5. ParseBase-SHoC takes `cryptosuite`, and Add Derived Proof passes it (for SHoC only; ParseBase-SIC checks no lengths). ParseDerived-SHoC already gets it from item 4. Both state their length checks in terms of the hash function and signature algorithm specified by `|cryptosuite|`. Still open, for items 7–9: MerkleizeSD, MTH and VerifySubtreeProof say "the hash" without saying it comes from the cryptosuite.
+- **Status:** fix on branch `sd-hash-lengths`, together with item 5. ParseBase-SHoC takes `cryptosuite`, and Add Derived Proof passes it (for SHoC only; ParseBase-SIC checks no lengths). ParseDerived-SHoC already gets it from item 4. Both state their length checks in terms of the hash function and signature algorithm specified by `|cryptosuite|`. The SHoC hashing in MerkleizeSD, MTH and SerializeDerived-SHoC is tied to the cryptosuite by the definition in item 7.
 
 ## 7. "The same hash used by the signature algorithm, i.e., SHA-256 for a P-256 curve"
 
@@ -61,14 +61,14 @@ Status values: **open** (not yet raised), **raised** (link to the GitHub issue o
 - **Found:** these choose the HMAC and proof hash as "the same hash algorithm used in the signature algorithm". That works for ECDSA, but it has no clear answer for ML-DSA, which hashes internally with SHAKE256 and SHAKE128, not SHA-2. VC-DI-Quantum-Resistant instead picks the hash by security strength (SHA-384 for ML-DSA-65). The SHoC sections already say "the cryptosuite-specified hash function".
 - **How:** working out which hash `mldsa65-sd-2024` uses in each step.
 - **Suggested fix:** say "the hash function specified by the cryptosuite" in all four places, keeping "e.g., SHA-256 for `ecdsa-sd-2023`" as an example. TransformSD's RFC 2104 sentence ("for SHA-256, this is 256 bits or 32 bytes") can stay as an example too.
-- **Status:** open
+- **Status:** fix on branch `sd-cryptosuite-hash` in vc-data-integrity (commit 68b96cf, PR to be opened, stacked on `sd-hash-lengths`). A normative paragraph at the start of Selective Disclosure Algorithms defines the *cryptosuite-specified hash function*: the hash the cryptosuite specifies for a proof, which can depend on the key (`ecdsa-sd-2023` uses SHA-256 with P-256 and SHA-384 with P-384). It MUST be used for every hash, HMAC, salt derivation and Merkle tree computation. All four places now use it, with "SHA-256 for `ecdsa-sd-2023` with a P-256 key" as the example. TransformSD no longer says the hash is detected from the verification method. The existing SHoC uses of "cryptosuite-specified hash function" link to the definition. HashSD and CreateVerifyData use the defined term instead of taking a `cryptosuite` input.
 
 ## 8. HashSD and CreateVerifyData call hashMandatoryNQuads without a hasher (editorial)
 
 - **Section:** [HashSD](https://w3c.github.io/vc-data-integrity/#HashSD) and [CreateVerifyData](https://w3c.github.io/vc-data-integrity/#CreateVerifyData).
 - **Found:** [hashMandatoryNQuads](https://w3c.github.io/vc-data-integrity/#hashmandatorynquads) requires two inputs, the N-Quads and a hashing function (|hasher|). Both callers pass only the N-Quads.
 - **Suggested fix:** add "and a hasher using the cryptosuite's hash function" to both calls.
-- **Status:** open
+- **Status:** fix on branch `sd-cryptosuite-hash`, together with item 7. Both calls pass the cryptosuite-specified hash function as `|hasher|`.
 
 ## 9. The SD algorithms don't say which hash RDF canonicalization uses
 
@@ -77,7 +77,7 @@ Status values: **open** (not yet raised), **raised** (link to the GitHub issue o
 - **How:** generating `mldsa65-sd-2024` test vectors. Supporting it here meant upgrading to jsonld 9 and di-sd-primitives 3.3 (rdf-canonize 5), since rdf-canonize 3 only supports SHA-256.
 - **Suggested fix:** state that RDF canonicalization in the SD algorithms uses RDFC-1.0 with the cryptosuite's hash function, as in the non-SD cryptosuites.
 - **Here:** the SHA-384 vectors use RDFC-1.0 with SHA-384 throughout. For the `employ` example, the HMAC shuffle happens to map the different canonical labels back to the same `b` labels, so the transformed N-Quads match the SHA-256 ones. The hashes, salts and everything after them still differ.
-- **Status:** open
+- **Status:** fix on branch `sd-cryptosuite-hash`, together with item 7. The same paragraph requires RDFC-1.0's hash algorithm parameter to be the cryptosuite-specified hash function wherever the SD algorithms apply it, including in canonicalizeAndGroup and labelReplacementCanonicalizeNQuads. CreateDisclosureData's verifier label map step and labelReplacementCanonicalizeNQuads also say so at the step. This matches vc-di-ecdsa's `canon-and-hash` rule (SHA-384 for RDFC-1.0 with P-384 keys), so `ecdsa-sd-2023` is unaffected.
 
 ## VC-DI-Quantum-Resistant
 
