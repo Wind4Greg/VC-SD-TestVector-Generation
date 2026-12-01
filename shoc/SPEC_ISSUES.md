@@ -35,7 +35,7 @@ Status values: **open** (not yet raised), **raised** (link to the GitHub issue o
 - **Found:** both algorithms take `cryptosuite` as an input, and need it to choose between the integer→bytes form (`ecdsa-sd-2023`) and the integer→integer form. Only the SIC parse step passes it. The SIC serialize step and both SHoC calls ("passing |labelMap| as the parameter", "passing the existing sixth element of |components| as |compressedLabelMap|") leave it out. That leaves the SHoC branch unspecified.
 - **How:** checking the issue #1 PR against the decompressLabelMap text (reviewed against `shoc-edits` at `c360124`).
 - **Suggested fix:** add "and |cryptosuite|" to each call that leaves it out. Also make `cryptosuite` an input of SerializeDerived-SIC, ParseDerived-SIC, SerializeDerived-SHoC and ParseDerived-SHoC (none of them lists it), and pass `|proof|.cryptosuite` from the dispatch steps in Add Derived Proof and Verify Derived Proof.
-- **Status:** partly resolved in #381, which adds `cryptosuite` to all four calls. The rest is in progress on local branch `sd-cryptosuite-input` in vc-data-integrity-direct, not yet committed. It makes `cryptosuite` an input of SerializeDerived-SIC, ParseDerived-SIC, SerializeDerived-SHoC and ParseDerived-SHoC. It also covers CreateDisclosureData and both VerifyDerived algorithms, which use `|cryptosuite|` in the same way. Add Derived Proof and Verify Derived Proof pass it as `|proof|.|cryptosuite|`, and Verify Derived Proof now also says it passes `|proof|.|proofValue|` to ParseDerived. Item 6 builds on this.
+- **Status:** partly resolved in #381, which adds `cryptosuite` to all four calls. The rest is on branch `sd-cryptosuite-input` in vc-data-integrity (three commits, PR to be opened). It makes `cryptosuite` an input of SerializeDerived-SIC, ParseDerived-SIC, SerializeDerived-SHoC and ParseDerived-SHoC. It also covers CreateDisclosureData and both VerifyDerived algorithms, which use `|cryptosuite|` in the same way. Add Derived Proof and Verify Derived Proof pass it as `|proof|.|cryptosuite|`, and Verify Derived Proof now also says it passes `|proof|.|proofValue|` to ParseDerived. The same branch fixes the VerifyDerived algorithms' other inputs: they no longer take a `document` that was never passed, they return a boolean (Verify Derived Proof builds the verification result), and they get the public key from a new `|proof|` input's `verificationMethod` (SIC used an undefined `|options|`, SHoC named no key). Item 6 builds on this.
 
 ## 5. The salt seed length doesn't depend on the hash
 
@@ -44,7 +44,7 @@ Status values: **open** (not yet raised), **raised** (link to the GitHub issue o
 - **How:** choosing the salt seed for `mldsa65-sd-2024` (SHA-384).
 - **Suggested fix:** tie the seed length to the hash output length L. For example: "from L/2 to L bytes, L RECOMMENDED", which is 16–32 bytes for SHA-256 (as now) and 24–48 bytes for SHA-384. ParseBase-SHoC would then check against the cryptosuite's hash, which needs the fix in item 6.
 - **Here:** [salts.js](salts.js) accepts L/2 to L bytes, and the SHA-384 test vectors use a 48-byte seed ([input/SaltSeed384.json](../input/SaltSeed384.json)).
-- **Status:** open
+- **Status:** fix on branch `sd-hash-lengths` in vc-data-integrity (commit 408f673, PR to be opened, stacked on `sd-cryptosuite-input`). It uses the suggested fix in DeriveSaltsSD, MerkleizeSD and ParseBase-SHoC, adds the SHA-384 salt length (24 bytes) next to SHA-256, and makes `cryptosuite` an input of DeriveSaltsSD, passed by MerkleizeSD and SerializeDerived-SHoC.
 
 ## 6. ParseBase-SHoC and ParseDerived-SHoC can't know the lengths they check
 
@@ -53,7 +53,7 @@ Status values: **open** (not yet raised), **raised** (link to the GitHub issue o
 - **How:** parsing `mldsa65-sd-2024` proofs, whose roots and proof values are 48 bytes and salts 24 bytes.
 - **Suggested fix:** the same as item 4. Make `cryptosuite` an input of both algorithms, and pass it from Add Derived Proof and Verify Derived Proof (`|proof|.cryptosuite`). The lengths then come from the cryptosuite's hash.
 - **Here:** [proofValue.js](proofValue.js) takes the hash as an option.
-- **Status:** open
+- **Status:** fix on branch `sd-hash-lengths`, together with item 5. ParseBase-SHoC takes `cryptosuite`, and Add Derived Proof passes it (for SHoC only; ParseBase-SIC checks no lengths). ParseDerived-SHoC already gets it from item 4. Both state their length checks in terms of the hash function and signature algorithm specified by `|cryptosuite|`. Still open, for items 7–9: MerkleizeSD, MTH and VerifySubtreeProof say "the hash" without saying it comes from the cryptosuite.
 
 ## 7. "The same hash used by the signature algorithm, i.e., SHA-256 for a P-256 curve"
 
