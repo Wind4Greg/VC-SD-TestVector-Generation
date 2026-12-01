@@ -7,15 +7,18 @@
       CreateSubtreeProof      https://w3c.github.io/vc-data-integrity/#CreateSubtreeProof
       VerifySubtreeProof      https://w3c.github.io/vc-data-integrity/#VerifySubtreeProof
 
-    The hash function is SHA-256, as used by all the current SHoC cryptosuites.
+    The hash function is the cryptosuite's hash, passed by name ('sha256',
+    'sha384', ...) as the last argument of each function that hashes. It
+    defaults to SHA-256, used by mldsa44-sd-2024, slhdsa128-sd-2024 and
+    falcon512-sd-2024; mldsa65-sd-2024 uses SHA-384.
 
     Ranges of leaves are half-open, [a, b). Every recursion splits a range of
     more than one leaf at the largest power of two strictly less than its
     length, which is what ComputeTreeShape defines. The subtree proof and
     verification functions follow that shape without building the tree.
 */
-import { sha256 } from '@noble/hashes/sha256'
 import { concatBytes } from '@noble/hashes/utils'
+import { getHash } from '../lib/hashes.js'
 
 const LEAF_PREFIX = Uint8Array.of(0x00)
 const NODE_PREFIX = Uint8Array.of(0x01)
@@ -36,34 +39,37 @@ export function splitPoint (n) {
  * See MerkleizeSD step 4.
  * @param {Uint8Array} salt
  * @param {string} statement - a canonical N-Quad
+ * @param {string} [hash='sha256']
  * @returns {Uint8Array}
  */
-export function leafHash (salt, statement) {
-  return sha256(concatBytes(LEAF_PREFIX, salt, new TextEncoder().encode(statement)))
+export function leafHash (salt, statement, hash = 'sha256') {
+  return getHash(hash).fn(concatBytes(LEAF_PREFIX, salt, new TextEncoder().encode(statement)))
 }
 
 /**
  * Internal node hash: H(0x01 || left || right).
  * @param {Uint8Array} left
  * @param {Uint8Array} right
+ * @param {string} [hash='sha256']
  * @returns {Uint8Array}
  */
-export function nodeHash (left, right) {
-  return sha256(concatBytes(NODE_PREFIX, left, right))
+export function nodeHash (left, right, hash = 'sha256') {
+  return getHash(hash).fn(concatBytes(NODE_PREFIX, left, right))
 }
 
 /**
  * Merkle Tree Hash over an array of leaf hashes (the leaf prefix has already
  * been applied, so a single leaf hash is its own root).
  * @param {Uint8Array[]} leafHashes
+ * @param {string} [hash='sha256']
  * @returns {Uint8Array}
  */
-export function mth (leafHashes) {
+export function mth (leafHashes, hash = 'sha256') {
   const n = leafHashes.length
-  if (n === 0) return sha256(new Uint8Array(0))
+  if (n === 0) return getHash(hash).fn(new Uint8Array(0))
   if (n === 1) return leafHashes[0]
   const k = splitPoint(n)
-  return nodeHash(mth(leafHashes.slice(0, k)), mth(leafHashes.slice(k)))
+  return nodeHash(mth(leafHashes.slice(0, k), hash), mth(leafHashes.slice(k), hash), hash)
 }
 
 /**
@@ -151,15 +157,16 @@ function walkUndisclosed (treeSize, leafIndexes, emit) {
  * @param {number} treeSize
  * @param {number[]} leafIndexes - disclosed leaves, strictly ascending
  * @param {Uint8Array[]} leafHashes - all treeSize leaf hashes
+ * @param {string} [hash='sha256']
  * @returns {Uint8Array[]} subtreeProof
  */
-export function createSubtreeProof (treeSize, leafIndexes, leafHashes) {
+export function createSubtreeProof (treeSize, leafIndexes, leafHashes, hash = 'sha256') {
   checkLeafIndexes(treeSize, leafIndexes)
   if (leafHashes.length !== treeSize) {
     throw new Error('leafHashes length does not match treeSize')
   }
   const subtreeProof = []
-  walkUndisclosed(treeSize, leafIndexes, (a, b) => subtreeProof.push(mth(leafHashes.slice(a, b))))
+  walkUndisclosed(treeSize, leafIndexes, (a, b) => subtreeProof.push(mth(leafHashes.slice(a, b), hash)))
   return subtreeProof
 }
 
@@ -200,9 +207,10 @@ export function expectedProofLength (treeSize, leafIndexes) {
  * @param {number[]} leafIndexes - disclosed leaves, strictly ascending
  * @param {Uint8Array[]} disclosedLeafHashes - one per element of leafIndexes
  * @param {Uint8Array[]} subtreeProof
+ * @param {string} [hash='sha256']
  * @returns {Uint8Array} reconstructedRoot
  */
-export function verifySubtreeProof (treeSize, leafIndexes, disclosedLeafHashes, subtreeProof) {
+export function verifySubtreeProof (treeSize, leafIndexes, disclosedLeafHashes, subtreeProof, hash = 'sha256') {
   checkLeafIndexes(treeSize, leafIndexes)
   if (disclosedLeafHashes.length !== leafIndexes.length) {
     throw new Error('disclosedLeafHashes length does not match leafIndexes')
@@ -211,7 +219,7 @@ export function verifySubtreeProof (treeSize, leafIndexes, disclosedLeafHashes, 
     if (subtreeProof.length !== 0) {
       throw new Error('subtree proof must be empty for an empty tree')
     }
-    return mth([])
+    return mth([], hash)
   }
   let proofCursor = 0
   const reconstruct = (a, b) => {
@@ -223,12 +231,12 @@ export function verifySubtreeProof (treeSize, leafIndexes, disclosedLeafHashes, 
       return subtreeProof[proofCursor++]
     }
     if (hi - lo === b - a) { // fully disclosed: recompute from the leaves
-      return mth(disclosedLeafHashes.slice(lo, hi))
+      return mth(disclosedLeafHashes.slice(lo, hi), hash)
     }
     const k = splitPoint(b - a)
     const left = reconstruct(a, a + k)
     const right = reconstruct(a + k, b)
-    return nodeHash(left, right)
+    return nodeHash(left, right, hash)
   }
   const reconstructedRoot = reconstruct(0, treeSize)
   if (proofCursor !== subtreeProof.length) {

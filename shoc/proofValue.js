@@ -1,6 +1,7 @@
 /*
     Salted Hash of Claims (SHoC) proof values with Merkle tree aggregation
-    and salt seeds: mldsa44-sd-2024, slhdsa128-sd-2024, falcon512-sd-2024.
+    and salt seeds: mldsa44-sd-2024, slhdsa128-sd-2024, falcon512-sd-2024
+    (SHA-256) and mldsa65-sd-2024 (SHA-384).
 
     Spec sections (VC-Data-Integrity):
       https://w3c.github.io/vc-data-integrity/#SerializeBase-SHoC
@@ -11,18 +12,23 @@
     The header bytes 0x12 / 0x13 replace the earlier 0x10 / 0x11, whose
     proofs carried every salt and salted hash. The spec calls both values
     tentative.
+
+    The expected lengths of the HMAC key, salt seed, salts, Merkle root and
+    subtree proof values depend on the cryptosuite's hash, which the parse
+    functions take as an option (default SHA-256). The spec's parse
+    algorithms have no such input yet; see SPEC_ISSUES.md #6.
 */
 import { compressShuffledLabelMap } from '../lib/labelMaps.js'
 import {
   serializeProofValue, parseProofValue, checkBytes, checkArrayOf,
   checkIntegerArray, checkStringArray, checkCompressedLabelMap
 } from '../lib/proofValue.js'
+import { getHash } from '../lib/hashes.js'
 import { checkLeafIndexes } from './merkle.js'
-import { SALT_LENGTH } from './salts.js'
+import { checkSaltSeed, saltLength } from './salts.js'
 
 const BASE_HEADER = 0x12
 const DERIVED_HEADER = 0x13
-const HASH_LENGTH = 32 // SHA-256
 
 // Policy upper bound on treeSize, enforced before any tree algorithm runs
 // (ParseDerived-SHoC: deployment policy, SHOULD be at most 2^24).
@@ -50,20 +56,23 @@ export function serializeBaseProofValue ({ signature, hmacKey, saltSeed, treeSiz
 
 /*
   parseBaseProofValue: check the header bytes 0xd9, 0x5d, 0x12, CBOR-decode
-  the rest into six components and validate them: saltSeed 16-32 bytes,
-  treeSize a non-negative integer, merkleRoot and hmacKey the hash length,
-  mandatoryPointers an array of strings.
+  the rest into six components and validate them: saltSeed from half to
+  all of the hash length, treeSize a non-negative integer, merkleRoot and
+  hmacKey the hash length, mandatoryPointers an array of strings.
 */
-export function parseBaseProofValue (proofValue) {
+export function parseBaseProofValue (proofValue, { hash = 'sha256' } = {}) {
+  const hashLength = getHash(hash).outputLength
   const [signature, hmacKey, saltSeed, treeSize, merkleRoot, mandatoryPointers] =
     parseProofValue(proofValue, BASE_HEADER, 6)
   checkBytes(signature, 'signature')
-  checkBytes(hmacKey, 'hmacKey', HASH_LENGTH)
-  if (!(saltSeed instanceof Uint8Array) || saltSeed.length < 16 || saltSeed.length > 32) {
-    throw new Error('Bad saltSeed in proofValue')
+  checkBytes(hmacKey, 'hmacKey', hashLength)
+  try {
+    checkSaltSeed(saltSeed, hash)
+  } catch (e) {
+    throw new Error(`Bad saltSeed in proofValue: ${e.message}`)
   }
   checkTreeSize(treeSize)
-  checkBytes(merkleRoot, 'merkleRoot', HASH_LENGTH)
+  checkBytes(merkleRoot, 'merkleRoot', hashLength)
   checkStringArray(mandatoryPointers, 'mandatoryPointers')
   return { signature, hmacKey, saltSeed, treeSize, merkleRoot, mandatoryPointers }
 }
@@ -88,18 +97,19 @@ export function serializeDerivedProofValue ({ signature, treeSize, leafIndexes, 
   subtree proof values must have the salt and hash lengths. The label map
   (integers to integers, see SPEC_ISSUES.md #1) is returned compressed.
 */
-export function parseDerivedProofValue (proofValue, { maxTreeSize = MAX_TREE_SIZE } = {}) {
+export function parseDerivedProofValue (proofValue, { maxTreeSize = MAX_TREE_SIZE, hash = 'sha256' } = {}) {
+  const hashLength = getHash(hash).outputLength
   const [signature, treeSize, leafIndexes, salts, subtreeProof, compressedLabelMap, mandatoryIndexes] =
     parseProofValue(proofValue, DERIVED_HEADER, 7)
   checkBytes(signature, 'signature')
   checkTreeSize(treeSize, maxTreeSize)
   checkIntegerArray(leafIndexes, 'leafIndexes')
   checkLeafIndexes(treeSize, leafIndexes)
-  checkArrayOf(salts, 'salts', s => checkBytes(s, 'salt', SALT_LENGTH))
+  checkArrayOf(salts, 'salts', s => checkBytes(s, 'salt', saltLength(hash)))
   if (salts.length !== leafIndexes.length) {
     throw new Error('Number of salts does not match number of leafIndexes')
   }
-  checkArrayOf(subtreeProof, 'subtreeProof', h => checkBytes(h, 'subtree proof value', HASH_LENGTH))
+  checkArrayOf(subtreeProof, 'subtreeProof', h => checkBytes(h, 'subtree proof value', hashLength))
   checkCompressedLabelMap(compressedLabelMap, Number.isInteger)
   checkIntegerArray(mandatoryIndexes, 'mandatory indexes')
   return { signature, treeSize, leafIndexes, salts, subtreeProof, compressedLabelMap, mandatoryIndexes }
