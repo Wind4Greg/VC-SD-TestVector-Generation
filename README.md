@@ -5,7 +5,7 @@ This repository contains JavaScript (Node.js) code that generates the selective 
 | Approach | Folder | Cryptosuites | Specification |
 |:--|:--|:--|:--|
 | Signed Individual Claims (SIC) | [sic/](sic/) | `ecdsa-sd-2023` | [VC-DI-ECDSA](https://w3c.github.io/vc-di-ecdsa/) |
-| Salted Hash of Claims (SHoC) | [shoc/](shoc/) | `mldsa44-sd-2024`, `slhdsa128-sd-2024`, `falcon512-sd-2024` | [VC-DI-Quantum-Resistant](https://github.com/w3c/vc-di-quantum-resistant) |
+| Salted Hash of Claims (SHoC) | [shoc/](shoc/) | `mldsa44-sd-2024`, `slhdsa128-sd-2024`, `falcon512-sd-2024`, `mldsa65-sd-2024` | [VC-DI-Quantum-Resistant](https://github.com/w3c/vc-di-quantum-resistant) |
 | BBS | [bbs/](bbs/) | `bbs-2023`, including anonymous holder binding and pseudonyms | [VC-DI-BBS](https://github.com/w3c/vc-di-bbs) |
 
 The algorithms the three approaches share have been factored out into the [VC-Data-Integrity](https://github.com/w3c/vc-data-integrity) specification. The approaches differ in how claims are signed:
@@ -40,7 +40,7 @@ Each step script can also be run on its own from any directory, for example `nod
 
 ### Which outputs change when regenerated
 
-The SIC, SHoC and BBS baseline outputs are deterministic: regenerating them gives byte-identical files. SHoC gets there by using a fixed salt seed from [input/SaltSeed.json](input/SaltSeed.json), where the spec calls for a fresh random seed in every real proof.
+The SIC, SHoC and BBS baseline outputs are deterministic: regenerating them gives byte-identical files. SHoC gets there by using fixed salt seeds from [input/SaltSeed.json](input/SaltSeed.json) and [input/SaltSeed384.json](input/SaltSeed384.json), where the spec calls for a fresh random seed in every real proof.
 
 The BBS holder binding and pseudonym outputs (the commitments and the proofs) change on every run, because those algorithms call for fresh randomness. For those, `npm test` is the check that matters.
 

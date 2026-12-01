@@ -17,17 +17,29 @@
     rather than overwritten: entries for other suites already in <out> are
     kept. Don't `cp` the default output over the spec, which would drop them.
 
-    Per-suite outputs are split into a common part (identical across the
-    three suites) and signature-specific parts (proofHash, toSign,
-    signature). The script checks that the common parts really are identical
-    across suites and exits non-zero if they are not.
+    Per-suite outputs are split into parts common to the suites that share
+    a hash and signature-specific parts (proofHash, toSign, signature). The
+    script checks that the common parts really are identical within each
+    hash group and exits non-zero if they are not. SHA-256 suites
+    (mldsa44-sd-2024, slhdsa128-sd-2024, falcon512-sd-2024) share
+    pqc-sd/common-outputs/; SHA-384 suites (mldsa65-sd-2024) share
+    pqc-sd/common-outputs-sha384/. The signature-specific files hold every
+    suite.
 */
 import { mkdir, readFile, writeFile, copyFile } from 'node:fs/promises'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { repoPath } from '../lib/paths.js'
 
-const SUITES = ['mldsa44-sd-2024', 'slhdsa128-sd-2024', 'falcon512-sd-2024']
+import { suites } from '../shoc/suites.js'
+
+const SUITES = suites.map(s => s.suiteName)
+
+// Per hash: the inputs to export and the spec directory for common outputs
+const hashExports = {
+  sha256: { inputs: ['SaltSeed.json'], commonOut: 'pqc-sd/common-outputs', commonIn: 'common' },
+  sha384: { inputs: ['SaltSeed384.json', 'HMACKey384.json'], commonOut: 'pqc-sd/common-outputs-sha384', commonIn: 'common-sha384' }
+}
 
 const { values } = parseArgs({
   options: {
@@ -40,7 +52,6 @@ const outDir = path.resolve(values.out.startsWith('/') ? values.out : repoPath(v
 
 const readJSON = async rel => JSON.parse(await readFile(repoPath(rel), 'utf8'))
 const suiteFile = (suite, file) => readJSON(`shoc/output/${suite}/${example}/${file}`)
-const commonFile = file => readJSON(`shoc/output/common/${example}/${file}`)
 
 const written = []
 async function write (rel, data) {
@@ -56,8 +67,9 @@ async function copy (fromRel, toRel) {
   written.push(toRel)
 }
 
-// Remove the named fields and check what remains is identical across suites.
-function commonPart (bySuite, specificKeys, description) {
+// Remove the named fields and check what remains is identical across the
+// given suites.
+function commonPart (names, bySuite, specificKeys, description) {
   const parts = bySuite.map(obj => {
     const rest = { ...obj }
     for (const k of specificKeys) delete rest[k]
@@ -66,12 +78,12 @@ function commonPart (bySuite, specificKeys, description) {
   const first = JSON.stringify(parts[0])
   parts.forEach((p, i) => {
     if (JSON.stringify(p) !== first) {
-      throw new Error(`${description}: ${SUITES[i]} differs from ${SUITES[0]} outside ${specificKeys.join(', ')}`)
+      throw new Error(`${description}: ${names[i]} differs from ${names[0]} outside ${specificKeys.join(', ') || '(nothing)'}`)
     }
   })
   return parts[0]
 }
-const perSuite = (bySuite, pick) => Object.fromEntries(SUITES.map((s, i) => [s, pick(bySuite[i])]))
+const loadAll = (names, file) => Promise.all(names.map(s => suiteFile(s, file)))
 
 // Write a per-suite file, keeping entries for other suites already in <out>
 async function writeMerged (rel, bySuite) {
@@ -85,52 +97,65 @@ async function writeMerged (rel, bySuite) {
   if (kept.length > 0) console.log(`${rel}: kept existing entries for ${kept.join(', ')}`)
   await write(rel, { ...existing, ...bySuite })
 }
-const loadAll = file => Promise.all(SUITES.map(s => suiteFile(s, file)))
 
-// Inputs
-await copy('input/SaltSeed.json', 'inputs/SaltSeed.json')
+// Signature-specific values for every suite, collected across hash groups
+const specificHashes = {}
+const specificSignatures = {}
 
-// Base proof: common outputs
-await write('pqc-sd/common-outputs/addBaseTransform.json', await commonFile('addBaseTransform.json'))
-await write('pqc-sd/common-outputs/addSalts.json', await commonFile('addSalts.json'))
-await write('pqc-sd/common-outputs/addMerkleData.json', await commonFile('addMerkleData.json'))
+for (const [hash, settings] of Object.entries(hashExports)) {
+  const names = suites.filter(s => s.hash === hash).map(s => s.suiteName)
+  if (names.length === 0) continue
+  const commonIn = file => readJSON(`shoc/output/${settings.commonIn}/${example}/${file}`)
+  const out = settings.commonOut
 
-const hashData = await loadAll('addHashData.json')
-const { mandatoryHash, treeSize, merkleRoot } = commonPart(hashData, ['proofHash', 'toSign'], 'addHashData.json')
-const merkleData = await commonFile('addMerkleData.json')
-if (treeSize !== merkleData.treeSize || merkleRoot !== merkleData.merkleRoot) {
-  throw new Error('addHashData.json treeSize/merkleRoot do not match addMerkleData.json')
-}
-await write('pqc-sd/common-outputs/addMandatoryHash.json', { mandatoryHash })
+  // Inputs
+  for (const input of settings.inputs) await copy(`input/${input}`, `inputs/${input}`)
 
-// Base proof: signature-specific outputs
-await writeMerged('pqc-sd/specificHashes.json',
-  perSuite(hashData, ({ proofHash, toSign }) => ({ proofHash, toSign })))
-for (const s of SUITES) {
-  await write(`pqc-sd/${s}/addSignedSDBase.json`, await suiteFile(s, 'addSignedSDBase.json'))
-}
+  // Base proof: common outputs
+  await write(`${out}/addBaseTransform.json`, await commonIn('addBaseTransform.json'))
+  await write(`${out}/addSalts.json`, await commonIn('addSalts.json'))
+  const merkleData = await commonIn('addMerkleData.json')
+  await write(`${out}/addMerkleData.json`, merkleData)
 
-// Derived proof: common outputs
-const disclosure = await loadAll('derivedDisclosureData.json')
-await write('pqc-sd/common-outputs/derivedDisclosure.json',
-  commonPart(disclosure, ['signature'], 'derivedDisclosureData.json'))
-await write('pqc-sd/common-outputs/derivedSubtreeProof.json',
-  commonPart(await loadAll('derivedSubtreeProof.json'), [], 'derivedSubtreeProof.json'))
-await write('pqc-sd/common-outputs/derivedUnsignedReveal.json',
-  commonPart(await loadAll('derivedUnsignedReveal.json'), [], 'derivedUnsignedReveal.json'))
-
-// Derived proof: signature-specific outputs. The derived proof carries the
-// base signature, so it must match the one recovered from the base proof.
-const recovered = await loadAll('derivedRecoveredBaseData.json')
-SUITES.forEach((s, i) => {
-  if (recovered[i].signature !== disclosure[i].signature) {
-    throw new Error(`${s}: disclosure signature differs from the base proof signature`)
+  const hashData = await loadAll(names, 'addHashData.json')
+  const { mandatoryHash, treeSize, merkleRoot } =
+    commonPart(names, hashData, ['proofHash', 'toSign'], `${hash} addHashData.json`)
+  if (treeSize !== merkleData.treeSize || merkleRoot !== merkleData.merkleRoot) {
+    throw new Error(`${hash}: addHashData.json treeSize/merkleRoot do not match addMerkleData.json`)
   }
-})
-await writeMerged('pqc-sd/specificSignatures.json', perSuite(disclosure, ({ signature }) => ({ signature })))
-for (const s of SUITES) {
-  await write(`pqc-sd/${s}/derivedRevealDocument.json`, await suiteFile(s, 'derivedRevealDocument.json'))
+  await write(`${out}/addMandatoryHash.json`, { mandatoryHash })
+
+  // Base proof: signature-specific outputs
+  names.forEach((s, i) => { specificHashes[s] = { proofHash: hashData[i].proofHash, toSign: hashData[i].toSign } })
+  for (const s of names) {
+    await write(`pqc-sd/${s}/addSignedSDBase.json`, await suiteFile(s, 'addSignedSDBase.json'))
+  }
+
+  // Derived proof: common outputs
+  const disclosure = await loadAll(names, 'derivedDisclosureData.json')
+  await write(`${out}/derivedDisclosure.json`,
+    commonPart(names, disclosure, ['signature'], `${hash} derivedDisclosureData.json`))
+  await write(`${out}/derivedSubtreeProof.json`,
+    commonPart(names, await loadAll(names, 'derivedSubtreeProof.json'), [], `${hash} derivedSubtreeProof.json`))
+  await write(`${out}/derivedUnsignedReveal.json`,
+    commonPart(names, await loadAll(names, 'derivedUnsignedReveal.json'), [], `${hash} derivedUnsignedReveal.json`))
+
+  // Derived proof: signature-specific outputs. The derived proof carries the
+  // base signature, so it must match the one recovered from the base proof.
+  const recovered = await loadAll(names, 'derivedRecoveredBaseData.json')
+  names.forEach((s, i) => {
+    if (recovered[i].signature !== disclosure[i].signature) {
+      throw new Error(`${s}: disclosure signature differs from the base proof signature`)
+    }
+    specificSignatures[s] = { signature: disclosure[i].signature }
+  })
+  for (const s of names) {
+    await write(`pqc-sd/${s}/derivedRevealDocument.json`, await suiteFile(s, 'derivedRevealDocument.json'))
+  }
 }
+
+await writeMerged('pqc-sd/specificHashes.json', specificHashes)
+await writeMerged('pqc-sd/specificSignatures.json', specificSignatures)
 
 console.log(`Wrote ${written.length} files to ${outDir}:`)
 for (const rel of written) console.log(`  ${rel}`)
