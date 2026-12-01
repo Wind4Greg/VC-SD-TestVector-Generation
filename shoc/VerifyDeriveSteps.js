@@ -5,46 +5,28 @@
     The verifier hashes each disclosed statement with its salt from the
     derived proof, reconstructs the Merkle root from those leaf hashes and
     the subtree proof (VerifySubtreeProof), and checks the issuer's signature
-    over proofHash || mandatoryHash || uint64be(treeSize) || root.
+    over proofHash || mandatoryHash || uint64be(treeSize) || root. Each
+    suite's hash (shoc/suites.js) is used throughout, including RDF
+    canonicalization of the presented document.
 
     Key initialization step: [3.4.9 createVerifyData](https://w3c.github.io/vc-di-ecdsa/#createverifydata)
 */
-import { repoPath } from '../lib/paths.js';
 import { parseDerivedProofValue } from './proofValue.js';
 import { uint64be } from './salts.js';
 import { expectedProofLength, leafHash, verifySubtreeProof } from './merkle.js';
+import { suites, suiteDir } from './suites.js';
 import { createVerifyData } from '../lib/sdCommon.js';
 import { readFile } from "fs/promises";
 import jsonld from "jsonld";
 import { localLoader } from "../lib/documentLoader.js";
 import { bytesToHex, concatBytes } from "@noble/hashes/utils";
-import { ml_dsa44 } from "@noble/post-quantum/ml-dsa.js";
-import { slh_dsa_sha2_128s } from "@noble/post-quantum/slh-dsa.js";
-import { falcon512padded } from "@noble/post-quantum/falcon.js";
 import { base64url } from "multiformats/bases/base64";
 
 jsonld.documentLoader = localLoader; // Local loader for JSON-LD
 
-const testCases = [
-  {
-    suiteName: "mldsa44-sd-2024",
-    baseDir: repoPath('shoc/output/mldsa44-sd-2024/employ/'),
-    sigAlg: ml_dsa44,
-  },
-  {
-    suiteName: "slhdsa128-sd-2024",
-    baseDir: repoPath('shoc/output/slhdsa128-sd-2024/employ/'),
-    sigAlg: slh_dsa_sha2_128s,
-  },
-  {
-    suiteName: "falcon512-sd-2024",
-    baseDir: repoPath('shoc/output/falcon512-sd-2024/employ/'),
-    sigAlg: falcon512padded,
-  },
-];
-
-for (const test of testCases) {
-  const baseDir = test.baseDir;
+for (const suite of suites) {
+  const { hash } = suite;
+  const baseDir = suiteDir(suite, "employ");
 
   // Read the derived (selectively disclosed) document
   const document = JSON.parse(
@@ -56,11 +38,11 @@ for (const test of testCases) {
   // Checks the header, the component types and lengths, that the leaf
   // indexes are ascending and within treeSize, and the treeSize policy bound.
   const { signature, treeSize, leafIndexes, salts, subtreeProof,
-    compressedLabelMap, mandatoryIndexes } = parseDerivedProofValue(proof.proofValue);
+    compressedLabelMap, mandatoryIndexes } = parseDerivedProofValue(proof.proofValue, { hash });
 
   // get additional verify data
   const { proofHash, mandatoryHash, nonMandatory } =
-    await createVerifyData(document, compressedLabelMap, mandatoryIndexes, false);
+    await createVerifyData(document, compressedLabelMap, mandatoryIndexes, false, hash);
 
   // **VerifyDerived-SHoC**
   let verified = true;
@@ -84,9 +66,9 @@ for (const test of testCases) {
   // is only its leaf position in the tree.
   let reconstructedRoot = null;
   if (verified) {
-    const disclosedLeafHashes = nonMandatory.map((statement, i) => leafHash(salts[i], statement));
+    const disclosedLeafHashes = nonMandatory.map((statement, i) => leafHash(salts[i], statement, hash));
     try {
-      reconstructedRoot = verifySubtreeProof(treeSize, leafIndexes, disclosedLeafHashes, subtreeProof);
+      reconstructedRoot = verifySubtreeProof(treeSize, leafIndexes, disclosedLeafHashes, subtreeProof, hash);
       console.log(`Reconstructed Merkle root: ${bytesToHex(reconstructedRoot)}`);
     } catch (error) {
       fail(`VerifySubtreeProof: ${error.message}`);
@@ -105,10 +87,10 @@ for (const test of testCases) {
       uint64be(treeSize),
       reconstructedRoot,
     );
-    const signatureVerified = test.sigAlg.verify(signature, toVerify, pbk);
+    const signatureVerified = suite.sigAlg.verify(signature, toVerify, pbk);
     console.log(`Base Signature verified: ${signatureVerified}`);
     verified &&= signatureVerified;
   }
 
-  console.log(`${test.suiteName} Derived document verified: ${verified}`);
+  console.log(`${suite.suiteName} Derived document verified: ${verified}`);
 }

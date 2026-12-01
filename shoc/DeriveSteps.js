@@ -8,14 +8,18 @@
     subtree proof for the disclosed leaves. Only the disclosed leaves' salts
     go into the derived proof; the salt seed never does.
 
-    Spec sections (VC-Data-Integrity): ParseBase-SHoC, DeriveSaltsSD,
-    CreateSubtreeProof, SerializeDerived-SHoC.
+    Spec sections (VC-Data-Integrity): ParseBase-SHoC, CreateDisclosureData,
+    DeriveSaltsSD, CreateSubtreeProof, SerializeDerived-SHoC.
+
+    Each suite's hash (shoc/suites.js) is used throughout: RDF
+    canonicalization and the HMAC in CreateDisclosureData, the salts, leaf
+    hashes and subtree proof.
 */
 
-import { repoPath } from '../lib/paths.js';
 import { parseBaseProofValue, serializeDerivedProofValue } from './proofValue.js';
 import { deriveSalts } from './salts.js';
 import { createSubtreeProof, leafHash, mth, subtreeProofNames } from './merkle.js';
+import { suites, suiteDir } from './suites.js';
 import { examples, selectExamples } from '../lib/examples.js';
 import { mkdir, readFile, writeFile } from "fs/promises";
 import { createDisclosureData } from '../lib/sdCommon.js';
@@ -39,34 +43,18 @@ function replacerMap(key, value) {
 jsonld.documentLoader = localLoader; // Local loader for JSON-LD
 
 // SHoC test vectors are only generated for the "employ" example so far
-const example = examples[selectExamples(["employ"])[0]];
-const dirsAndFiles = {
-  selectFile: example.selective,
-};
-
-const testCases = [
-  {
-    suiteName: "mldsa44-sd-2024",
-    baseDir: repoPath('shoc/output/mldsa44-sd-2024/employ/'),
-  },
-  {
-    suiteName: "slhdsa128-sd-2024",
-    baseDir: repoPath('shoc/output/slhdsa128-sd-2024/employ/'),
-  },
-  {
-    suiteName: "falcon512-sd-2024",
-    baseDir: repoPath('shoc/output/falcon512-sd-2024/employ/'),
-  },
-];
+const exampleName = selectExamples(["employ"])[0];
+const example = examples[exampleName];
 
 const selectivePointers = JSON.parse(
-  await readFile(dirsAndFiles.selectFile),
+  await readFile(example.selective),
 );
 
-for (const test of testCases) {
-  console.log(`Starting SD-Derive for ${test.suiteName}`);
+for (const suite of suites) {
+  console.log(`Starting SD-Derive for ${suite.suiteName}`);
+  const { hash } = suite;
   // Create output directory for the test vectors
-  const baseDir = test.baseDir;
+  const baseDir = suiteDir(suite, exampleName);
   await mkdir(baseDir, { recursive: true });
 
   // Read base signed document from a file
@@ -78,7 +66,7 @@ for (const test of testCases) {
   const proof = document.proof;
   delete document.proof; // IMPORTANT: all work uses document without proof
   const { signature, hmacKey, saltSeed, treeSize, merkleRoot, mandatoryPointers } =
-    parseBaseProofValue(proof.proofValue);
+    parseBaseProofValue(proof.proofValue, { hash });
   const baseProofData = {
     signature: bytesToHex(signature),
     hmacKey: bytesToHex(hmacKey),
@@ -96,7 +84,7 @@ for (const test of testCases) {
 
   const { revealDocument, mandatoryIndexes, selectiveIndexes, verifierLabelMap,
     nonMandatory } = await createDisclosureData(document,
-    mandatoryPointers, selectivePointers, hmacKey, false);
+    mandatoryPointers, selectivePointers, hmacKey, false, hash);
 
   await writeFile(
     baseDir + "derivedUnsignedReveal.json",
@@ -121,14 +109,14 @@ for (const test of testCases) {
     throw new Error(`${nonMandatoryStatements.length} non-mandatory statements but treeSize is ${treeSize}`);
   }
   // Derive all salts from the seed and recompute every leaf hash.
-  const salts = deriveSalts(saltSeed, treeSize);
-  const leafHashes = nonMandatoryStatements.map((statement, j) => leafHash(salts[j], statement));
+  const salts = deriveSalts(saltSeed, treeSize, hash);
+  const leafHashes = nonMandatoryStatements.map((statement, j) => leafHash(salts[j], statement, hash));
   // Holder sanity check, not a spec step: the recomputed root matches the
   // signed one, so the derived proof will verify.
-  if (bytesToHex(mth(leafHashes)) !== bytesToHex(merkleRoot)) {
+  if (bytesToHex(mth(leafHashes, hash)) !== bytesToHex(merkleRoot)) {
     throw new Error('Recomputed Merkle root does not match the base proof');
   }
-  const subtreeProof = createSubtreeProof(treeSize, leafIndexes, leafHashes);
+  const subtreeProof = createSubtreeProof(treeSize, leafIndexes, leafHashes, hash);
   const filteredSalts = leafIndexes.map((j) => salts[j]);
 
   // For readability: each subtree proof value with the tree node it is the
