@@ -89,7 +89,7 @@ Status values: **open** (not yet raised), **raised** (link to the GitHub issue o
   - restore both steps in the common algorithms for `canonScheme` `jcs` (Create Proof sets `proof.@context`; Verify Proof checks the prefix and sets `unsecuredDocument.@context`), which keeps the existing EdDSA and ECDSA vectors as they are. VC-DI-Quantum-Resistant's JCS signed credentials would then need `proof.@context` added; their proof values don't change, so nothing has to be re-signed (including SQIsign); or
   - leave the common algorithms as they are, and remove `proof.@context` from the EdDSA and ECDSA JCS signed credentials and the ECDSA walkthrough step, while making sure the injection concern is covered some other way.
 - **Also in the common Verify Proof (editorial):** Proof Configuration is called with `|options|`, which is undefined there (should be `|proofOptions|`); it sets `|cryptosuiteName|` but passes `|cypherSuiteName|`; it uses `|proofEncode|` where Create Proof uses `|proofEncoding|`; and the transformation step's parameter list is garbled ("`|hashName| |proofOptions| passed as parameters`").
-- **Status:** open
+- **Status:** raised in [#390](https://github.com/w3c/vc-data-integrity/issues/390), as a question to the editors (keep the steps or not), with the editorial Verify Proof problems included.
 
 ## VC-DI-Quantum-Resistant
 
