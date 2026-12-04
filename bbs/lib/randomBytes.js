@@ -1,4 +1,5 @@
+import crypto from 'crypto';
 
 export function randomBytes(bytesLength = 32) {
-    return crypto.getRandomValues(new Uint8Array(bytesLength));
+  return new Uint8Array(crypto.randomBytes(bytesLength).buffer);
 }

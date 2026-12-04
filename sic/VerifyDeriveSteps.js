@@ -16,9 +16,9 @@ import { mkdir, readFile, writeFile } from 'fs/promises'
 import { createLabelMapFunction, labelReplacementCanonicalizeJsonLd } from '@digitalbazaar/di-sd-primitives'
 import jsonld from 'jsonld'
 import { localLoader } from '../lib/documentLoader.js'
-import { sha256 } from '@noble/hashes/sha256'
-import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils'
-import { p256 } from '@noble/curves/p256'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js'
+import { p256 } from '@noble/curves/nist.js'
 import { klona } from 'klona'
 import { base58btc } from 'multiformats/bases/base58'
 import { base64url } from 'multiformats/bases/base64'
@@ -94,7 +94,7 @@ async function verifyExample (baseDir) {
   */
   // Verify base signature
   const msgHash = sha256(toVerify) // Hash is done outside of the algorithm in noble/curve case.
-  let verificationResult = p256.verify(baseSignature, msgHash, pbk)
+  let verificationResult = p256.verify(baseSignature, msgHash, pbk, { prehash: false, lowS: false })
   console.log(`Base Signature verified: ${verificationResult}`)
 
   /* For every entry (index, signature) in signatures, verify every signature for every
@@ -112,8 +112,8 @@ async function verifyExample (baseDir) {
 
   const ephemeralPubKey = publicKey.slice(2)
   nonMandatory.forEach(function (quad, index) {
-    const msgHash = sha256(quad) // Hash is done outside of the algorithm in noble/curve case.
-    const sigVerified = p256.verify(signatures[index], msgHash, ephemeralPubKey)
+    const msgHash = sha256(utf8ToBytes(quad)) // Hash is done outside of the algorithm in noble/curve case.
+    const sigVerified = p256.verify(signatures[index], msgHash, ephemeralPubKey, { prehash: false, lowS: false })
     console.log(`Non Mandatory Signature ${index} verified: ${sigVerified}`)
     verificationResult &&= sigVerified
   })

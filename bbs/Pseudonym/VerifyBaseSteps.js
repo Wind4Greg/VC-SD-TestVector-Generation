@@ -10,9 +10,9 @@ import {
 } from '@digitalbazaar/di-sd-primitives'
 import { createShuffledIdLabelMapFunction } from '../../lib/labelMaps.js'
 import jsonld from 'jsonld'
-import { sha256 } from '@noble/hashes/sha256'
+import { sha256 } from '@noble/hashes/sha2.js'
 import { localLoader } from '../../lib/documentLoader.js'
-import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils'
+import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js'
 import { base58btc } from 'multiformats/bases/base58'
 import { base64url } from 'multiformats/bases/base64'
 import { API_ID_PSEUDONYM_BBS_SHA } from '../lib/BBS.js'
@@ -70,10 +70,10 @@ const proofConfig = klona(proof)
 proofConfig['@context'] = document['@context']
 delete proofConfig.proofValue // Don't forget to remove this
 const proofCanon = await jsonld.canonize(proofConfig)
-const proofHash = sha256(proofCanon)
+const proofHash = sha256(utf8ToBytes(proofCanon))
 console.log(`proofHash: ${bytesToHex(proofHash)}`)
 const mandatoryCanon = [...mandatoryMatch.values()].join('')
-const mandatoryHash = sha256(mandatoryCanon)
+const mandatoryHash = sha256(utf8ToBytes(mandatoryCanon))
 console.log(`mandatory hash: ${bytesToHex(mandatoryHash)}`)
 
 // Get issuer public key

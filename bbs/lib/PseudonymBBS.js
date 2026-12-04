@@ -4,13 +4,20 @@
    API subject to change!
 */
 
-import {calcM, CoreCommit, deserialize_and_validate_commit, FinalizeBlindSign, get_combined_idxs, prepare_parameters} from './BlindBBS.js';
-import {ProofFinalize, ProofInit, ProofVerifyInit, bytesToHex, calculate_random_scalars, hash_to_scalar, messages_to_scalars, numberToHex,
-  octets_to_proof, octets_to_sig, prepareGenerators, serialize, verify} from './BBS.js';
-import {bls12_381 as bls} from '@noble/curves/bls12-381';
-import {shake256} from '@noble/hashes/sha3';
+import {B_calculate, traceInfo as BlindTraceInfo, calcM, CoreCommit, deserialize_and_validate_commit,
+  FinalizeBlindSign, get_combined_idxs, messages_to_scalars, octets_to_proof, prepare_parameters,
+  proof_to_octets} from './BlindBBS.js';
+import {ProofFinalize, ProofInit, ProofVerifyInit, bytesToHex, calculate_random_scalars, concat, hash_to_scalar, i2osp,
+  numberToHex, octets_to_pubkey, octets_to_sig, os2ip, prepareGenerators, serialize, verify} from './BBS.js';
+import {bls12_381 as bls} from '@noble/curves/bls12-381.js';
+import {shake256} from '@noble/hashes/sha3.js';
 
 const GEN_TRACE_INFO = false; // set to true to send trace info to console.
+const GEN_TRACE_OBJECT = true; // Set to true to generate trace info object for test vector generation.
+export const traceInfo = {};
+const TIME_PERF = false; // set to true for timing of long computations, trace should be off
+let startTime; // for performance timing
+let finishTime; // for performance timing
 
 const SCALAR_LENGTH = 32;
 // const EXPAND_LEN = 48;
@@ -19,335 +26,600 @@ const POINT_LENGTH = 48;
 
 /**
  * This operation is used by the Prover to create commitment to a set of
- * messages (committed_messages) along with their prover_nym that they intend to
+ * messages (blind_messages) along with their prover_nyms that they intend to
  * include in the blind signature.
  *  Note that this operation returns both the serialized combination of the
  *  commitment and its proof of correctness (commitment_with_proof), as well as
  *  the random scalar used to blind the commitment (secret_prover_blind).
  *
- * @param {Array} messages - A vector of octet strings, messages, to be
- * committed. If not supplied it defaults to the empty array.
+ * @param {Array} blind_messages - A vector of messages to be committed. Each
+ * message is either an array of the form [flag, value] where flag is 'HASH' or
+ * 'RAW' and value is a Uint8Array, or a plain Uint8Array (treated as 'HASH').
+ * If not supplied it defaults to the empty array.
+ * @param {Array} prover_nyms - A vector of random prover_nym scalars (bigint).
  * @param {string} api_id - The API id for the signature suite.
  * @param {Function} rand_scalars - A function for generating cryptographically
  *  secure random or pseudo random scalars.
  * @returns {Array}  - Comprising an octet string (Uint8Array) for the commitment with proof
- * and a the secret_prover_blind scalar in that order.
+ * and the secret_prover_blind scalar in that order.
  */
 
-export async function NymCommit(messages, prover_nym, api_id,
+export async function CommitWithNym(blind_messages = [], prover_nyms, api_id = '',
   rand_scalars = calculate_random_scalars) {
-  // 1. committed_message_scalars = BBS.messages_to_scalars(committed_messages, api_id)
-  const msgScalars = await messages_to_scalars(messages, api_id);
-  msgScalars.push(prover_nym);
+  // 1. committed_message_scalars = Blind.messages_to_scalars(blind_messages, api_id)
+  let msgScalars = await messages_to_scalars(blind_messages, api_id);
+  // 2. committed_message_scalars.append(prover_nyms)
+  msgScalars = msgScalars.concat(prover_nyms);
   const M = msgScalars.length;
-  // 2. blind_generators = BBS.create_generators(length(committed_message_scalars) + 1, "BLIND_" || api_id)
+  // 3. blind_generators = BBS.create_generators(length(committed_message_scalars) + 1, 'BLIND_' || api_id)
+  if(TIME_PERF) {
+    startTime = new Date();
+  }
   const gens = await prepareGenerators(M + 1, 'BLIND_' + api_id);
+  if(TIME_PERF) {
+    finishTime = new Date();
+    console.log(`CommitWithNym:prepareGenerators time: ${finishTime - startTime}`);
+  }
   const blind_generators = gens.generators.slice(0, M + 1);
-  // 3. return CoreCommit(committed_message_scalars, blind_generators, api_id)
-  return CoreCommit(blind_generators, msgScalars, api_id, rand_scalars);
+  // 4. return Blind.CoreCommit(committed_message_scalars, blind_generators, api_id)
+  if(TIME_PERF) {
+    startTime = new Date();
+  }
+  const [commit_with_proof_octs, secret_prover_blind] = await CoreCommit(blind_generators, msgScalars, api_id, rand_scalars);
+  if(TIME_PERF) {
+    finishTime = new Date();
+    console.log(`CommitWithNym:CoreCommit time: ${finishTime - startTime}`);
+  }
+  return [commit_with_proof_octs, secret_prover_blind];
 }
 
 /**
+ * Blind signs a commitment (that includes the prover_nyms) after verification
+ * and optionally signs an additional list of messages. The signer's
+ * signer_nym_entropy is added to the last of the prover_nyms.
+ *
  * @param {bigint} SK - A scalar secret key.
  * @param {Uint8Array} PK -  Public key as a compressed G2 point raw bytes.
  * @param {Uint8Array} commitment_with_proof - An octet array of the commitment
  * with proof.
- * @param {Uint8Array} header - Header as a byte array.
- * @param {Array} messages - An array of Uint8Arrays that represent the
- * messages.
+ * @param {number} length_nym_vector - The length of the nym_vector as specified
+ * by the prover.
  * @param {bigint} signer_nym_entropy - A cryptographic random scalar.
+ * @param {Uint8Array} header - Header as a byte array.
+ * @param {Array} messages - Array of duplets of the form
+ * [string, Uint8Array] where the string can take the  values "RAW" or "HASH" and
+ * the Uint8Array is the message value.
  * @param {string} api_id - API_ID string.
- * @returns {Array} - An array containing two elements: the blind signature (UInt8Array)
- * and signer_nym_entropy (bigint).
+ * @returns {Uint8Array} - The blind signature.
  */
-export async function BlindSignWithNym(SK, PK, commitment_with_proof, header, messages, signer_nym_entropy, api_id) {
+export async function BlindSignWithNym(SK, PK, commitment_with_proof, length_nym_vector,
+  signer_nym_entropy, header = new Uint8Array(), messages = [], api_id = '') {
   // Deserialization:
-  // 1. L = length(messages)
   const L = messages.length;
-  // 2. M = length(commitment_with_proof)
-  // 3. if M != 0, M = M - octet_point_length - octet_scalar_length
-  // 4. M = M / octet_scalar_length
-  // 5. if M < 0, return INVALID
   const M = calcM(commitment_with_proof);
   // Procedure:
-  // 1.  generators = BBS.create_generators(L + 1, api_id)
-  // 2.  blind_generators = BBS.create_generators(M + 1, "BLIND_" || api_id)
   const gens = await prepareGenerators(L + 1, api_id);
+  if(TIME_PERF) {
+    startTime = new Date();
+  }
   const blindGens = await prepareGenerators(M + 1, 'BLIND_' + api_id);
-  // 3.  commit = deserialize_and_validate_commit(commitment_with_proof, blind_generators, api_id)
-  const commit = await deserialize_and_validate_commit(commitment_with_proof, blindGens, api_id);
-  // 4.  if commit is INVALID, return INVALID
-  // 5.  message_scalars = BBS.messages_to_scalars(messages, api_id)
+  if(TIME_PERF) {
+    finishTime = new Date();
+    console.log(`BlindSignWithNym:prepareGenerators-Blind time: ${finishTime - startTime}`);
+  }
+  if(TIME_PERF) {
+    startTime = new Date();
+  }
+  const commitment = await deserialize_and_validate_commit(commitment_with_proof, blindGens, api_id);
+  if(TIME_PERF) {
+    finishTime = new Date();
+    console.log(`BlindSignWithNym:deserialize_and_validate_commit: ${finishTime - startTime}`);
+  }
+  if(TIME_PERF) {
+    startTime = new Date();
+  }
   const message_scalars = await messages_to_scalars(messages, api_id);
-  // 6.  res = B_calculate(message_scalars, generators, blind_generators[-1])
-  const res = await B_calculate_with_nym(gens, commit, blindGens.generators.at(-1),
-    message_scalars, signer_nym_entropy);
-  // 7.  if res is INVALID, return INVALID
-  // 8.  (B, signer_nym_entropy) = res
-  const [B, nym_entropy] = res;
-  // 9.  blind_sig = FinalizeBlindSign(SK, PK, B, generators, blind_generators, header, api_id)
-  const blind_sig = await FinalizeBlindSign(SK, PK, B, gens.generators, blindGens.generators,
-    header, api_id);
-  // 10. if blind_sig is INVALID, return INVALID
-  // 11. return (blind_sig, signer_nym_entropy)
-  return [blind_sig, nym_entropy];
-}
-
-async function B_calculate_with_nym(gens, commitment, nym_generator, message_scalars, signer_nym_entropy) {
-  // Deserialization:
-  // 1. L = length(messages)
-  const L = message_scalars.length;
-  // 2. if length(generators) != L + 1, return INVALID
-  if(gens.generators.length != L + 1) {
-    throw new TypeError('wrong number of generators');
+  const combined_header = concat(header, i2osp(length_nym_vector, 8));
+  let B = await B_calculate(PK, gens, blindGens, commitment, message_scalars,
+    combined_header, api_id);
+  // Add in signer nym_entropy to the last prover_nym element
+  // 10. B = B + blind_generators[-1] * signer_nym_entropy
+  B = B.add(blindGens.generators.at(-1).multiply(signer_nym_entropy));
+  if(B.equals(bls.G1.Point.ZERO)) {
+    throw new Error('B equals Identity_G1, Invalid!');
   }
-  // 3. (Q_1, H_1, ..., H_L) = generators
-  const [Q_1, ...H] = gens.generators;
-  //   Procedure:
-  // 1. B = P1 + H_1 * msg_1 + ... + H_L * msg_L + commitment
-  let B = gens.P1;
-  for(let i = 0; i < message_scalars.length; i++) {
-    B = B.add(H[i].multiply(message_scalars[i]));
+  if(GEN_TRACE_OBJECT) {
+    // Record B after the signer_nym_entropy has been added, keep the domain
+    // from Blind.B_calculate.
+    traceInfo.BCalculate = {
+      B: bytesToHex(B.toBytes(true)),
+      domain: BlindTraceInfo.BCalculate.domain
+    };
   }
-  B = B.add(commitment);
-  // 2. signer_nym_entropy = get_random(1) ==> **TODO** for now take as a parameter
-  // 3. B = B + nym_generator * signer_nym_entropy
-  B = B.add(nym_generator.multiply(signer_nym_entropy));
-  // 4. If B is Identity_G1, return INVALID
-  if(B.equals(bls.G1.ProjectivePoint.ZERO)) {
-    new Error('B equals Identity_G1, Invalid!');
+  // 11. blind_sig = Blind.FinalizeBlindSign(SK, B, api_id)
+  // 12. if blind_sig is INVALID, return INVALID
+  const blind_sig = await FinalizeBlindSign(SK, B, api_id);
+  if(TIME_PERF) {
+    finishTime = new Date();
+    console.log(`BlindSignWithNym:rest of blind sign: ${finishTime - startTime}`);
   }
-  // 5. return (B, signer_nym_entropy)
-  return [B, signer_nym_entropy];
+  // 13. return blind_sig
+  return blind_sig;
 }
 
 /**
+ * Verifies a blind signature with pseudonym and computes the final
+ * nym_secrets (the prover_nyms with the signer_nym_entropy added to the last
+ * element).
+ *
  * @param {Uint8Array} PK -  Public key as a compressed G2 point raw bytes.
  * @param {Uint8Array} signature - The signature as an octet string.
  * @param {Uint8Array} header - Header as a byte array.
- * @param {Array} messages - An array of Uint8Arrays that represent the
- * messages.
- * @param {Array} committed_messages - An array of Uint8Arrays that represent
- * the committed messages.
- * @param {bigint} prover_nym - The provers secret part of the nym.
+ * @param {Array} messages - Array of duplets of the form
+ * [string, Uint8Array] where the string can take the  values "RAW" or "HASH" and
+ * the Uint8Array is the message value.
+ * @param {Array} blind_messages - Array of duplets of the form
+ * [string, Uint8Array] where the string can take the  values "RAW" or "HASH" and
+ * the Uint8Array is the message value.
+ * @param {Array} prover_nyms - Array of provers secrets as bigints.
  * @param {bigint} signer_nym_entropy - The signers random part of the nym.
  * @param {bigint} secret_prover_blind - The prover's commitment blind.
  * @param {string} api_id - API ID string.
+ * @returns {Array} - The nym_secrets, an array of scalars (bigint).
+ * @throws {Error} - If the signature is INVALID.
  */
-export async function BlindVerifyWithNym(PK, signature, header, messages, committed_messages,
-  prover_nym, signer_nym_entropy, secret_prover_blind, api_id) {
-
-  const nym_secret = bls.fields.Fr.add(prover_nym, signer_nym_entropy);
+export async function VerifyFinalizeWithNym(PK, signature, header = new Uint8Array(),
+  messages = [], blind_messages = [], prover_nyms, signer_nym_entropy = 0n,
+  secret_prover_blind = 0n, api_id = '') {
+  // Deserialization:
+  // 1. L = length(messages)
+  // 2. M = length(blind_messages)
+  // 3. N = length(prover_nyms)
   const L = messages.length;
-  const M = committed_messages.length;
-  const [allScalars, combinedGens] = await prepare_parameters(messages, committed_messages,
-    L + 1, M + 2, secret_prover_blind, api_id);
-  allScalars.push(nym_secret);
-  const valid = await verify(PK, signature, header, allScalars, combinedGens, api_id);
-  return [valid, nym_secret];
+  const M = blind_messages.length;
+  const N = prover_nyms.length;
+  if(N < 1) {
+    throw new TypeError('prover_nyms must contain at least one element');
+  }
+  // Procedure:
+  // 1. generators = BBS.create_generators(L + 1, api_id)
+  // 2. blind_generators = BBS.create_generators(M + N + 1, "BLIND_" || api_id)
+  // 3. signer_scalars = Blind.messages_to_scalars(messages, api_id)
+  // 4. blind_message_scalars = Blind.messages_to_scalars(blind_messages, api_id)
+  // 5. proof_scalars = signer_scalars.append(secret_prover_blind)
+  //                                  .append(blind_message_scalars)
+  if(TIME_PERF) {
+    startTime = new Date();
+  }
+  const [proof_scalars, combinedGens] = await prepare_parameters(messages, blind_messages,
+    L + 1, M + N + 1, secret_prover_blind, api_id);
+  if(TIME_PERF) {
+    finishTime = new Date();
+    console.log(`VerifyFinalizeWithNym:prepare_parameters (including gens): ${finishTime - startTime}`);
+  }
+  // 6. nym_secrets = prover_nyms.copy()
+  // 7. nym_secrets[-1] = prover_nyms[-1] + signer_nym_entropy (in the scalar field)
+  const nym_secrets = prover_nyms.slice();
+  nym_secrets[N - 1] = bls.fields.Fr.add(bls.fields.Fr.create(prover_nyms[N - 1]),
+    bls.fields.Fr.create(signer_nym_entropy));
+  // 8. proof_scalars.append(nym_secrets)
+  const combinedScalars = proof_scalars.concat(nym_secrets);
+  // 9. combined_header = header || I2OSP(N, 8)
+  const combined_header = concat(header, i2osp(N, 8));
+  // 10. res = BBS.CoreVerify(PK, signature, generators.append(blind_generators),
+  //                          combined_header, proof_scalars, api_id)
+  if(TIME_PERF) {
+    startTime = new Date();
+  }
+  const valid = await verify(PK, signature, combined_header, combinedScalars, combinedGens, api_id);
+  if(TIME_PERF) {
+    finishTime = new Date();
+    console.log(`VerifyFinalizeWithNym:verify (from BBS): ${finishTime - startTime}`);
+  }
+  // 11. if res is INVALID, return INVALID
+  if(!valid) {
+    throw new Error('VerifyFinalizeWithNym: signature is INVALID');
+  }
+  // 12. return nym_secrets
+  return nym_secrets;
 }
 
 /**
+ * Pseudonym proof generation. Generates a BBS proof together with a proof of
+ * correctness of the pseudonym computed from the nym_secrets and context_id.
+ *
  * @param {Uint8Array} PK -  Public key as a compressed G2 point raw bytes.
  * @param {Uint8Array} signature - The signature as an octet string.
  * @param {Uint8Array} header - Header as a byte array.
  * @param {Uint8Array} ph - Presentation header as a byte array.
- * @param {bigint} nym_secret - Nym secret scalar.
+ * @param {Array} nym_secrets - Array of Nym secret scalars (bigint).
  * @param {Uint8Array} context_id - Context (or verifier) id as a byte array.
- * @param {Array} messages - A vector of octet strings (Uint8Array). If not
- * supplied, it defaults to the empty array. These should be all the messages
- * the signer used in the signature.
- * @param {Array} committed_messages - A vector of octet strings (Uint8Array).
- * If not supplied, it defaults to the empty array. These should be all the
- * messages the prover put in the commitment.
- * @param {Array} disclosed_indexes - Vector of unsigned integers in ascending
- * order. Indexes of disclosed messages that originated with the signer. If not
- * supplied, it defaults to an empty array.
- * @param {Array} disclosed_commitment_indexes - Vector of unsigned integers
- * in ascending order. Indexes of disclosed committed messages. If not supplied,
- * it defaults to an empty array.
+ * @param {Array} messages - Array of duplets of the form
+ * [string, Uint8Array] where the string can take the values "RAW" or "HASH" and
+ * the Uint8Array is the message value. These are the issuer (signer) messages.
+ * @param {Array} blind_messages - Array of duplets of the form
+ * [string, Uint8Array] where the string can take the values "RAW" or "HASH" and
+ * the Uint8Array is the message value. These are the prover's committed messages.
+ * @param {Array} message_disclosures - Vector of strings in "HIDE", "DISCLOSE", "COMMIT"
+ * must be the same length as the messages array.
+ * @param {Array} blind_message_disclosures - Vector of strings in "HIDE", "DISCLOSE", "COMMIT"
+ * must be the same length as the blind_messages array.
  * @param {bigint} secret_prover_blind - The secret prover blind used when committing
- * prover messages and prover_nym.
+ * prover messages and prover_nyms.
  * @param {string} api_id - The API id for the signature suite.
  * @param {Function} rand_scalars - A function for generating cryptographically
  *  secure random or pseudo random scalars.
+ * @returns {Array} - [proof, pseudonym, add_zkp_info] where proof is an octet
+ * string (Uint8Array), pseudonym is a G1 point, and add_zkp_info is an object
+ * of the form {committed_message_scalars, commitment_rands} for the messages
+ * used in committed disclosure.
  */
-export async function ProofGenWithNym(PK, signature, header, ph, nym_secret, context_id, messages,
-  committed_messages, disclosed_indexes, disclosed_commitment_indexes, secret_prover_blind, api_id,
-  rand_scalars = calculate_random_scalars) {
+export async function ProofGenWithNym(PK, signature, header = new Uint8Array(),
+  ph = new Uint8Array(), nym_secrets, context_id, messages = [], blind_messages = [],
+  message_disclosures = [], blind_message_disclosures = [], secret_prover_blind = 0n,
+  api_id = '', rand_scalars = calculate_random_scalars) {
   // Deserialization:
-  // 1. L = length(messages)
   const L = messages.length;
-  // 2. M = length(committed_messages)
-  const M = committed_messages.length;
-  // 3. if length(disclosed_indexes) > L, return INVALID
-  if(disclosed_indexes.length > L) {
-    throw TypeError('ProofGenWithNym: too many disclosed indexes');
+  if(message_disclosures.length !== L) {
+    throw new TypeError('ProofGenWithNym: length of message_disclosures must equal length of messages');
   }
-  // 4. for i in disclosed_indexes, if i < 0 or i >= L, return INVALID
-  for(const index of disclosed_indexes) {
-    if(index < 0 || index >= L) {
-      throw TypeError('ProofGenWithNym: disclosed index out of bounds');
-    }
+  const M = blind_messages.length;
+  if(blind_message_disclosures.length !== M) {
+    throw new TypeError('ProofGenWithNym: length of blind_message_disclosures must equal length of blind_messages');
   }
-  // 5. if length(disclosed_commitment_indexes) > M, return INVALID
-  if(disclosed_commitment_indexes.length > M + 1) { // allow reveal of nym secret
-    throw TypeError('ProofGenWithNym: too many disclosed commitment indexes');
+  const allowed = ['DISCLOSE', 'HIDE', 'COMMIT'];
+  if(!message_disclosures.every(d => allowed.includes(d)) ||
+    !blind_message_disclosures.every(d => allowed.includes(d))) {
+    throw new TypeError('ProofGenWithNym: disclosure values must be DISCLOSE, HIDE, or COMMIT');
   }
-  // 6. for j in disclosed_commitment_indexes, if i < 0 or i >= M, return INVALID
-  for(const index of disclosed_commitment_indexes) {
-    if(index < 0 || index >= L) {
-      throw TypeError('ProofGenWithNym: disclosed commitment index out of bounds');
-    }
+  // 7. - 10. issuer/blind disclosed and commitment indexes in ascending order
+  const disclosuresToIndexes = (disclosures, value) => disclosures.reduce(
+    (idxs, d, i) => (d === value ? [...idxs, i] : idxs), []);
+  const issuer_disclosed_indexes = disclosuresToIndexes(message_disclosures, 'DISCLOSE');
+  const issuer_commitment_indexes = disclosuresToIndexes(message_disclosures, 'COMMIT');
+  const blind_disclosed_indexes = disclosuresToIndexes(blind_message_disclosures, 'DISCLOSE');
+  const blind_commitment_indexes = disclosuresToIndexes(blind_message_disclosures, 'COMMIT');
+  // 11. N = length(nym_secrets)
+  const N = nym_secrets.length;
+  if(N < 1) {
+    throw new TypeError('ProofGenWithNym: nym_secrets must contain at least one element');
   }
-  let combined_indexes = [];
-  // 9.  indexes.append(disclosed_indexes)
-  combined_indexes = combined_indexes.concat(disclosed_indexes);
-  // 10. for j in disclosed_commitment_indexes: indexes.append(j + L + 1)
-  for(const j of disclosed_commitment_indexes) {
-    combined_indexes.push(j + L + 1);
+  // Procedure:
+  // 1. generators = BBS.create_generators(L + 1, api_id)
+  // 2. blind_generators = BBS.create_generators(M + N + 1, "BLIND_" || api_id)
+  // 3. issuer_scalars = messages_to_scalars(issuer_messages, api_id)
+  // 4. blind_scalars = messages_to_scalars(blind_messages, api_id)
+  if(TIME_PERF) {
+    startTime = new Date();
   }
-  const [allScalars, combinedGens] = await prepare_parameters(messages, committed_messages,
-    L + 1, M + 2, secret_prover_blind, api_id);
-  allScalars.push(bls.fields.Fr.create(nym_secret));
-  // 11. proof = CoreProofGenWithNym(PK, signature, generators.append(blind_generators), header,
-  //               ph, context_id, message_scalars.append(committed_message_scalars), indexes, api_id)
-  const [proof, pseudonym] = await CoreProofGenWithNym(PK, signature, combinedGens, header, ph, context_id,
-    allScalars, combined_indexes, api_id, rand_scalars);
-  // 12. return proof
-  return [proof, pseudonym];
+  const [allScalars, combinedGens] = await prepare_parameters(messages, blind_messages,
+    L + 1, M + N + 1, secret_prover_blind, api_id);
+  if(TIME_PERF) {
+    finishTime = new Date();
+    console.log(`ProofGenWithNym:prepare_parameters (including gens): ${finishTime - startTime}`);
+  }
+  // 6. proof_scalars = issuer_scalars.append(secret_prover_blind)
+  //                                  .append(blind_scalars).append(nym_secrets)
+  const proof_scalars = allScalars.concat(nym_secrets);
+  // 7. - 12. combine indexes, blind indexes are offset by L + 1.
+  // Note that no nym_secrets are disclosed or committed.
+  const proof_disclosed_indexes = get_combined_idxs(L, issuer_disclosed_indexes,
+    blind_disclosed_indexes);
+  const proof_commitment_indexes = get_combined_idxs(L, issuer_commitment_indexes,
+    blind_commitment_indexes);
+  // 13. [proof, pseudonym, add_zkp_info] = CoreProofGenWithNym(PK, signature,
+  //       generators.append(blind_generators), header, ph, context_id,
+  //       proof_scalars, proof_disclosed_indexes, proof_commitment_indexes,
+  //       length(nym_secrets), api_id)
+  const [proof, pseudonym, add_zkp_info] = await CoreProofGenWithNym(PK, signature,
+    combinedGens, header, ph, context_id, proof_scalars, proof_disclosed_indexes,
+    proof_commitment_indexes, N, api_id, rand_scalars);
+  // 14. return [proof, pseudonym, add_zkp_info]
+  return [proof, pseudonym, add_zkp_info];
 }
 
-async function CoreProofGenWithNym(PK, signature, gens, header, ph, context_id, msg_scalars,
-  disclosed_indexes, api_id, rand_scalars) {
+/**
+ * CoreProofGenWithNym: Generates a BBS proof, with optional committed
+ * disclosure, together with a proof of correctness of the pseudonym, using
+ * common randomness.
+ *
+ * @param {Uint8Array} PK - Public key as a compressed G2 point raw bytes.
+ * @param {Uint8Array} signature - A previously computed signature.
+ * @param {object} gens - Containing an array of group G1 generators
+ * (generators.append(blind_generators)) and the point P1.
+ * @param {Uint8Array} header - Header used when signature was created.
+ * @param {Uint8Array} ph - Presentation header, used during proof creation.
+ * @param {Uint8Array} context_id - Context (or verifier) id as a byte array.
+ * @param {Array} proof_scalars - Array of message scalars (bigint), MUST end
+ * with the nym_secrets.
+ * @param {Array} disclosed_indexes - Strictly ascending indexes of the
+ * disclosed messages.
+ * @param {Array} commitment_indexes - Strictly ascending indexes of the
+ * messages used in committed disclosure.
+ * @param {number} length_nym_secrets - The length of the nym_secrets vector.
+ * @param {string} api_id - The API id for the signature suite.
+ * @param {Function} rand_scalars - A function for generating cryptographically
+ *  secure random or pseudo random scalars.
+ * @returns {Array} - [proof, pseudonym, add_zkp_info].
+ */
+async function CoreProofGenWithNym(PK, signature, gens, header, ph, context_id,
+  proof_scalars, disclosed_indexes, commitment_indexes, length_nym_secrets, api_id,
+  rand_scalars = calculate_random_scalars) {
+  // Parameters:
+  // (Y_0, Y_1) = BBS.create_generators(2, "COM_DIS_" || api_id)
+  const comGens = await prepareGenerators(2, 'COM_DIS_' + api_id);
+  const [Y_0, Y_1] = comGens.generators;
   // Deserialization:
   // 1.  signature_result = octets_to_signature(signature)
   // 2.  if signature_result is INVALID, return INVALID
   // 3.  (A, e) = signature_result
   const {A, e} = octets_to_sig(signature); // Get curve point and scalar
-  // 4.  L = length(message_scalars)
-  const L = msg_scalars.length;
-  // 5.  R = length(disclosed_indexes)
+  // 4.  L = length(proof_scalars) // nym_secrets at the end
+  const L = proof_scalars.length;
+  const Nn = length_nym_secrets;
+  if(!Number.isInteger(Nn) || Nn < 1 || Nn > L) {
+    throw new TypeError('CoreProofGenWithNym: invalid length_nym_secrets');
+  }
+  // 5. if commitment_indexes is not a strictly ascending list of integers
+  //    in 0..L - 1, return INVALID
+  // 6. if disclosed_indexes is not a strictly ascending list of integers
+  //    in 0..L - 1, return INVALID
+  const strictlyAscendingInRange = idxs => idxs.every((idx, i) =>
+    Number.isInteger(idx) && idx >= 0 && idx < L && (i === 0 || idx > idxs[i - 1]));
+  if(!strictlyAscendingInRange(commitment_indexes)) {
+    throw new TypeError('CoreProofGenWithNym: commitment_indexes not strictly ascending in range');
+  }
+  if(!strictlyAscendingInRange(disclosed_indexes)) {
+    throw new TypeError('CoreProofGenWithNym: disclosed_indexes not strictly ascending in range');
+  }
+  // 7. if disclosed_indexes and commitment_indexes are not disjoint,
+  //    return INVALID
+  if(commitment_indexes.some(idx => disclosed_indexes.includes(idx))) {
+    throw new TypeError('CoreProofGenWithNym: disclosed_indexes and commitment_indexes not disjoint');
+  }
+  // 8. if any i in disclosed_indexes or in commitment_indexes has
+  //    i >= L - length_nym_secrets, return INVALID
+  if([...disclosed_indexes, ...commitment_indexes].some(idx => idx >= L - Nn)) {
+    throw new TypeError('CoreProofGenWithNym: nym_secrets cannot be disclosed or committed');
+  }
+  // 9.  N = length(commitment_indexes)
+  const Nc = commitment_indexes.length;
+  // 10. R = length(disclosed_indexes)
   const R = disclosed_indexes.length;
-  // 6.  (i1, ..., iR) = disclosed_indexes
-  // 7.  if R > L - 1, return INVALID, Note: we never reveal the nym_secret.
-  if(R > L - 1) {
-    throw new TypeError(`CoreProofGenWithNym: too many disclosed indexes R = ${R} > L - 1 = ${L - 1}`);
-  }
-  // 8.  U = L - R
+  // 11. U = L - R
   const U = L - R;
-  // // Note: nym_secret is last message and is not revealed.
-  // 9.  undisclosed_indexes = (0, 1, ..., L - 1) \ disclosed_indexes
-  // 10. (i1, ..., iR) = disclosed_indexes
-  // 11. (j1, ..., jU) = undisclosed_indexes
-  const allIndexes = [];
+  // 12. (i1, ..., iR) = disclosed_indexes
+  // 13. disclosed_messages = (proof_scalars[i1], ..., proof_scalars[iR])
+  const disclosed_scalars = disclosed_indexes.map(idx => proof_scalars[idx]);
+  // 14. undisclosed_indexes = (0, 1, ..., L - 1) \ disclosed_indexes
+  // 15. (j1, ..., jU) = undisclosed_indexes
+  // 16. undisclosed_messages = (proof_scalars[j1], ..., proof_scalars[jU])
+  const undisclosed_indexes = [];
   for(let i = 0; i < L; i++) {
-    allIndexes[i] = i;
-  }
-  const tempSet = new Set(allIndexes);
-  for(const dis of disclosed_indexes) {
-    tempSet.delete(dis);
-  }
-  const undisclosed_indexes = Array.from(tempSet);
-  // 12. disclosed_messages = (message_scalars[i1], ..., message_scalars[iR])
-  // 13. undisclosed_messages = (message_scalars[j1], ..., message_scalars[jU])
-  // ABORT if:
-  // 1. for i in disclosed_indexes, i < 0 or i > L - 1, // Note: nym_secret is the Lth message and not revealed.
-  for(const i of disclosed_indexes) {
-    if(i < 0 || i > L - 1) {
-      throw new TypeError('CoreProofGenWithNym: disclosed index out of bounds');
+    if(!disclosed_indexes.includes(i)) {
+      undisclosed_indexes.push(i);
     }
   }
-  const disclosed_scalars = msg_scalars.filter((msg, i) => disclosed_indexes.includes(i));
   // Procedure:
-  // 1. random_scalars = calculate_random_scalars(5+U)
-  const randScalars = await rand_scalars(5 + U);
+  // 1.  all_random_scalars = BBS.calculate_random_scalars(5 + U + 2*N)
+  // 2.  (r1, r2, e~, r1~, r3~, m~_j1, ..., m~_jU, s_1, ..., s_N,
+  //                             s~_1, ..., s~_N) = all_random_scalars
+  // 3.  init_random_scalars = (r1, r2, e~, r1~, r3~, m~_j1, ..., m~_jU)
+  const allRandScalars = await rand_scalars(5 + U + 2 * Nc);
+  const init_rands = allRandScalars.slice(0, 5 + U);
+  const s_rands = allRandScalars.slice(5 + U, 5 + U + Nc);
+  const s_tilde_rands = allRandScalars.slice(5 + U + Nc, 5 + U + 2 * Nc);
+  // 4.  combined_header = header || I2OSP(length_nym_secrets, 8)
+  const combined_header = concat(header, i2osp(Nn, 8));
+  // 5.  init_res = BBS.ProofInit(PK, signature_result, generators,
+  //         init_random_scalars, combined_header, proof_scalars,
+  //         undisclosed_indexes, api_id)
+  // 6.  if init_res is INVALID, return INVALID
+  if(TIME_PERF) {
+    startTime = new Date();
+  }
+  const init_res = await ProofInit(PK, [A, e], gens, init_rands, combined_header,
+    proof_scalars, undisclosed_indexes, api_id);
+  if(TIME_PERF) {
+    finishTime = new Date();
+    console.log(`ProofGenWithNym:CoreProofGenWithNym:ProofInit (BBS): ${finishTime - startTime}`);
+  }
+  // 7.  nym_scalars  = proof_scalars[L - length_nym_secrets, L]
+  const nym_scalars = proof_scalars.slice(L - Nn, L);
+  // 8.  nym_rands = init_random_scalars[5 + U - length_nym_secrets, 5 + U]
+  const nym_rands = init_rands.slice(5 + U - Nn, 5 + U);
+  // 9.  pseudonym_init_res = PseudonymProofInit(context_id, nym_scalars, nym_rands)
+  // 10. if pseudonym_init_res is INVALID, return INVALID
+  if(TIME_PERF) {
+    startTime = new Date();
+  }
+  const pseudonym_init_res = await PseudonymProofInit(context_id, nym_scalars,
+    nym_rands, api_id);
+  if(TIME_PERF) {
+    finishTime = new Date();
+    console.log(`ProofGenWithNym:CoreProofGenWithNym:PseudonymProofInit: ${finishTime - startTime}`);
+  }
+  // 11. pseudonym = pseudonym_init_res[0]
+  const pseudonym = pseudonym_init_res[0];
+  // Calculate the commitments and initiate the correctness proof
+  const comDis = []; // C_i
+  const comDisProofs = []; // C~_i
+  // 12. for i in (1, 2, ..., N):
+  for(let i = 0; i < Nc; i++) {
+    // 13. idx = commitment_indexes[i]
+    const idx = commitment_indexes[i];
+    // 14. C_i = Y_0 * s_i + Y_1 * proof_scalars[idx]
+    comDis.push(Y_0.multiply(s_rands[i]).add(Y_1.multiply(proof_scalars[idx])));
+    // 15. let k be the integer such that j_k == idx
+    const k = undisclosed_indexes.indexOf(idx);
+    // 16. C~_i = Y_0 * s~_i + Y_1 * m~_k
+    const mTilde_k = init_rands[5 + k];
+    comDisProofs.push(Y_0.multiply(s_tilde_rands[i]).add(Y_1.multiply(mTilde_k)));
+  }
+  // 17. commitment_init_res = {commitments: (C_1, ..., C_N),
+  //                            commitments_proofs: (C~_1, ...,C~_N),
+  //                            commitment_indexes: commitment_indexes}
+  const commitment_init_res = {commitments: comDis, commitments_proofs: comDisProofs,
+    commitment_indexes};
+  // 18. challenge = ProofWithPseudonymChallengeCalculate(init_res,
+  //         commitment_init_res, pseudonym_init_res, disclosed_messages,
+  //         disclosed_indexes, ph, api_id)
+  // 19. if challenge is INVALID, return INVALID
+  const challenge = await ProofWithPseudonymChallengeCalculate(init_res, commitment_init_res,
+    pseudonym_init_res, disclosed_scalars, disclosed_indexes, ph, api_id);
+  // 20. bbs_proof = BBS.ProofFinalize(init_res, challenge, e,
+  //                     init_random_scalars, undisclosed_messages)
+  if(TIME_PERF) {
+    startTime = new Date();
+  }
+  const bbs_proof = await ProofFinalize(init_res, challenge, e, init_rands, proof_scalars,
+    undisclosed_indexes, PK);
+  if(TIME_PERF) {
+    finishTime = new Date();
+    console.log(`ProofGenWithNym:CoreProofGenWithNym:ProofFinalize (BBS): ${finishTime - startTime}`);
+  }
+  // Finalize the commitment correctness proof
+  // 21. for i in (1, 2, ..., N): s^_i =  s~_i + challenge * s_i
+  const sHats = [];
+  for(let i = 0; i < Nc; i++) {
+    sHats.push(bls.fields.Fr.add(s_tilde_rands[i], bls.fields.Fr.mul(s_rands[i], challenge)));
+  }
+  // 22. commitments_proof = ((C_1, ..., C_N), (s^_1, ..., s^_N))
+  const commitments_proof = {commitments: comDis, commitments_proof_scalars: sHats};
+  // 23. proof = Blind.proof_to_octets(bbs_proof, commitments_proof)
+  const proof = proof_to_octets(bbs_proof, Nc, commitments_proof);
+  // 24. add_zkp_info = {committed_message_scalars:
+  //                        (proof_scalars[commitment_indexes[1]], ...,
+  //                         proof_scalars[commitment_indexes[N]]),
+  //                     commitment_rands: (s_1, ..., s_N)}
+  const add_zkp_info = {
+    committed_message_scalars: commitment_indexes.map(idx => proof_scalars[idx]),
+    commitment_rands: s_rands
+  };
+  if(GEN_TRACE_OBJECT) {
+    const [Abar, Bbar, D, T1, T2, domain] = init_res;
+    const [r1, r2, eTilde, r1Tilde, r3Tilde, ...mTildeU] = init_rands;
+    const Ut = pseudonym_init_res[2];
+    traceInfo.CoreProofGen = {
+      count_random_scalars: allRandScalars.length,
+      randomScalars: {
+        r1: numberToHex(r1, SCALAR_LENGTH),
+        r2: numberToHex(r2, SCALAR_LENGTH),
+        e_Tilde: numberToHex(eTilde, SCALAR_LENGTH),
+        r1_Tilde: numberToHex(r1Tilde, SCALAR_LENGTH),
+        r3_Tilde: numberToHex(r3Tilde, SCALAR_LENGTH),
+        m_tilde_scalars: mTildeU.map(mT => numberToHex(mT, SCALAR_LENGTH)),
+        s_i: s_rands.map(sv => numberToHex(sv, SCALAR_LENGTH)),
+        s_tilde_i: s_tilde_rands.map(sT => numberToHex(sT, SCALAR_LENGTH)),
+      },
+      A: bytesToHex(A.toBytes(true)),
+      Abar: bytesToHex(Abar.toBytes(true)),
+      Bbar: bytesToHex(Bbar.toBytes(true)),
+      D: bytesToHex(D.toBytes(true)),
+      T1: bytesToHex(T1.toBytes(true)),
+      T2: bytesToHex(T2.toBytes(true)),
+      C_i: comDis.map(c => bytesToHex(c.toBytes(true))),
+      C_tilde_i: comDisProofs.map(cT => bytesToHex(cT.toBytes(true))),
+      pseudonym: bytesToHex(pseudonym.toBytes(true)),
+      Ut: bytesToHex(Ut.toBytes(true)),
+      domain: numberToHex(domain, SCALAR_LENGTH),
+      challenge: numberToHex(challenge, SCALAR_LENGTH),
+    };
+  }
+  // 25. return [proof, pseudonym, add_zkp_info]
+  return [proof, pseudonym, add_zkp_info];
+}
+
+async function PseudonymProofInit(context_id, nym_secrets, random_scalars, api_id) {
+  // Procedure:
+  const OP = await hash_to_curve_g1(context_id, api_id);
+  const dst1 = new TextEncoder().encode(api_id + 'VECT_NYM_SECRETS');
+  const z = await hash_to_scalar(context_id, dst1, api_id);
+  // console.log(z);
+  let poly_eval_pseudo = nym_secrets[0];
+  let poly_eval_proof = random_scalars[0];
+  let z_n = z;
+  // console.log(nym_secrets);
+  for(let i = 1; i < nym_secrets.length; i++) {
+    poly_eval_pseudo = bls.fields.Fr.add(
+      poly_eval_pseudo,
+      bls.fields.Fr.mul(nym_secrets[i], z_n)
+    ); // nym_secrets[i]*z_n; in field
+    poly_eval_proof = bls.fields.Fr.add(
+      poly_eval_proof,
+      bls.fields.Fr.mul(random_scalars[i], z_n)
+    ); // nym_secrets[i]*z_n; in field
+    z_n = bls.fields.Fr.mul(z_n, z); // z_n *= z; in field
+  }
+  const pseudonym = OP.multiply(poly_eval_pseudo);
+  const Ut = OP.multiply(poly_eval_proof);
+
+  // 4. if Pseudonym == Identity_G1 or Ut == Identity_G1, return INVALID
+  if(pseudonym.equals(bls.G1.Point.ZERO)) {
+    throw new Error('pseudonym equals Identity_G1, Invalid!');
+  }
   if(GEN_TRACE_INFO) {
     // PK, signature, pseudonym, verifier_id,
     // pid_scalar, gens, header, ph, msg_scalars, disclosed_indexes, api_id, rand_scalars
     const info = {
-      info: 'from CoreProofGenWithNym',
-      PK: bytesToHex(PK),
-      signature: bytesToHex(signature),
-      A: bytesToHex(A.toRawBytes(true)),
-      e: numberToHex(e, SCALAR_LENGTH),
-      H: gens.generators.map(h => bytesToHex(h.toRawBytes(true))), // Includes Q1 at beginning
-      ph: bytesToHex(ph),
-      msg_scalars: msg_scalars.map(ms => numberToHex(ms, SCALAR_LENGTH)),
-      disclosed_indexes
+      info: 'from PseudonymProofInit',
+      OP: bytesToHex(OP.toBytes(true)),
+      poly_eval_pseudo: numberToHex(poly_eval_pseudo, SCALAR_LENGTH),
+      poly_eval_proof: numberToHex(poly_eval_proof, SCALAR_LENGTH),
+      pseudonym: bytesToHex(pseudonym.toBytes(true)),
+      Ut: bytesToHex(Ut.toBytes(true)),
+      context_id: bytesToHex(context_id)
     };
     console.log(JSON.stringify(info, null, 2));
   }
-  // 2. init_res = BBS.ProofInit(PK, signature_res, header, random_scalars, generators, message_scalars,
-  //                         undisclosed_indexes, api_id)
-  // 3. if init_res is INVALID, return INVALID
-  const init_res = await ProofInit(PK, [A, e], gens, randScalars, header,
-    msg_scalars, undisclosed_indexes, api_id);
-  // 4. pseudonym_init_res = NymProofInit(context_id, message_scalars[-1], random_scalars[-1])
-  const pseudonym_init_res = await NymProofInit(context_id, msg_scalars.at(-1),
-    randScalars.at(-1), api_id);
-  // 5. if pseudonym_init_res is INVALID, return INVALID
-  // 6. Pseudonym = pseudonym_init_res[0]
-  const pseudonym = pseudonym_init_res[0];
-  // 7. challenge = ProofWithNymChallengeCalculate(init_res, pseudonym_init_res, disclosed_indexes,
-  //                  disclosed_messages, ph, api_id)
-  const challenge = await ProofWithNymChallengeCalculate(init_res, pseudonym_init_res, disclosed_indexes,
-    disclosed_scalars, ph, api_id);
-  // 8. proof = BBS.ProofFinalize(init_res, challenge, e_value, random_scalars, undisclosed_messages)
-  const proof = await ProofFinalize(init_res, challenge, e, randScalars, msg_scalars,
-    undisclosed_indexes, PK);
-  if(GEN_TRACE_INFO) {
-    console.log('Checking ProofVerifyInit in CoreProofGenWithNym:');
-    const proof_result = octets_to_proof(proof);
-    const stuff = await ProofVerifyInit(PK, proof_result, gens, header,
-      disclosed_scalars, disclosed_indexes, api_id);
-  }
-  // 9. return (proof, Pseudonym)
-  return [proof, pseudonym];
+  // 5. return (Pseudonym, OPs, Ut)
+  return [pseudonym, context_id, Ut];
 }
 
-async function NymProofInit(context_id, nym_secret, random_scalar, api_id) {
-  // Procedure:
-  // 1. OP = hash_to_curve_g1(context_id, api_id)
-  const OP = await hash_to_curve_g1(context_id, api_id);
-  // 2. Pseudonym = OP * nym_secret
-  const pseudonym = OP.multiply(nym_secret);
-  // 3. Ut = OP * random_scalar
-  console.log(`Nym proof init rand scalar: ${random_scalar.toString(16)}`);
-  const Ut = OP.multiply(random_scalar);
-  // 4. if Pseudonym == Identity_G1 or Ut == Identity_G1, return INVALID
-  if(pseudonym.equals(bls.G1.ProjectivePoint.ZERO)) {
-    throw new Error('pseudonym equals Identity_G1, Invalid!');
-  }
-  // 5. return (Pseudonym, OP, Ut)
-  return [pseudonym, OP, Ut];
-}
-
-async function ProofWithNymChallengeCalculate(init_res, pseudonym_init_res, i_array,
-  msg_array, ph, api_id) {
+/**
+ * Calculates the challenge for a proof with pseudonym, including any
+ * committed disclosure commitments.
+ *
+ * @param {Array} init_res - The (Abar, Bbar, D, T1, T2, domain) tuple from
+ * ProofInit or ProofVerifyInit.
+ * @param {object} commitment_init_res - The {commitments, commitments_proofs,
+ * commitment_indexes} object for committed disclosure.
+ * @param {Array} pseudonym_init_res - The (pseudonym, context_id, Ut) tuple.
+ * @param {Array} disclosed_messages - Scalars of the disclosed messages.
+ * @param {Array} disclosed_indexes - Indexes of the disclosed messages.
+ * @param {Uint8Array} ph - Presentation header.
+ * @param {string} api_id - The API id for the signature suite.
+ * @returns {bigint} - The challenge scalar.
+ */
+async function ProofWithPseudonymChallengeCalculate(init_res, commitment_init_res,
+  pseudonym_init_res, disclosed_messages, disclosed_indexes, ph, api_id) {
   // Deserialization:
-  // 1. R = length(i_array)
-  const R = i_array.length;
-  // 2. (i1, ..., iR) = i_array
-  // 3. (msg_i1, ..., msg_iR) = msg_array
-  // 4. (Abar, Bbar, D, T1, T2, domain) = init_res
   const [Abar, Bbar, D, T1, T2, domain] = init_res;
-  // 5. (Pseudonym, OP, Ut) = pseudonym_init_res
-  const [pseudonym, OP, Ut] = pseudonym_init_res;
+  const R = disclosed_indexes.length;
+  if(disclosed_messages.length !== R) {
+    throw new TypeError('ProofWithPseudonymChallengeCalculate: disclosed messages and indexes length mismatch');
+  }
+  // 9.  (C_1, ..., C_N) = commitment_init_res.commitments
+  // 10. (C~_1, ...,C~_N) = commitment_init_res.commitments_proofs
+  // 11. (ci_1, ..., ci_N) = commitment_init_res.commitment_indexes
+  const {commitments, commitments_proofs, commitment_indexes} = commitment_init_res;
+  const N = commitments.length;
+  if(commitments_proofs.length !== N || commitment_indexes.length !== N) {
+    throw new TypeError('ProofWithPseudonymChallengeCalculate: commitment_init_res length mismatch');
+  }
+  // 12. (pseudonym, context_id, Ut) = pseudonym_init_res
+  const [pseudonym, , Ut] = pseudonym_init_res;
   // ABORT if:
-  // 1. R > 2^64 - 1 or R != length(msg_array)
-  // 2. length(ph) > 2^64 - 1
-
+  // 1. R > 2^64 - 1
+  // 2. length(ph) > 2^64 - 1 (not possible in JavaScript)
   const dst = new TextEncoder().encode(api_id + 'H2S_');
   // Procedure:
   // 1. c_arr = (R, i1, msg_i1, i2, msg_i2, ..., iR, msg_iR, Abar, Bbar,
-  //                 D, T1, T2, Pseudonym, OP, Ut, domain)
-  const c_array = [
-    {type: 'NonNegInt', value: R},
-  ];
-  for(let i = 0; i < i_array.length; i++) { // i_j, msg_j
-    c_array.push({type: 'NonNegInt', value: i_array[i]});
-    c_array.push({type: 'Scalar', value: msg_array[i]});
+  //                 D, T1, T2, pseudonym, Ut, domain)
+  const c_array = [{type: 'NonNegInt', value: R}];
+  for(let i = 0; i < R; i++) { // i_j, msg_j
+    c_array.push({type: 'NonNegInt', value: disclosed_indexes[i]});
+    c_array.push({type: 'Scalar', value: disclosed_messages[i]});
   }
   c_array.push({type: 'GPoint', value: Abar});
   c_array.push({type: 'GPoint', value: Bbar});
@@ -355,26 +627,35 @@ async function ProofWithNymChallengeCalculate(init_res, pseudonym_init_res, i_ar
   c_array.push({type: 'GPoint', value: T1});
   c_array.push({type: 'GPoint', value: T2});
   c_array.push({type: 'GPoint', value: pseudonym});
-  c_array.push({type: 'GPoint', value: OP});
   c_array.push({type: 'GPoint', value: Ut});
   c_array.push({type: 'Scalar', value: domain});
-  c_array.push({type: 'PlainOctets', value: ph});
-  // 2. c_octs = serialize(c_arr) || I2OSP(length(ph), 8) || ph
-  const c_octs = serialize(c_array);
+  // 2. c_octs = serialize(c_arr)
+  let c_octs = serialize(c_array);
+  // 3. commitment_arr = (N, ci_1, C_1, C~_1, ..., ci_N, C_N, C~_N)
+  const commitment_arr = [{type: 'NonNegInt', value: N}];
+  for(let i = 0; i < N; i++) {
+    commitment_arr.push({type: 'NonNegInt', value: commitment_indexes[i]});
+    commitment_arr.push({type: 'GPoint', value: commitments[i]});
+    commitment_arr.push({type: 'GPoint', value: commitments_proofs[i]});
+  }
+  // 4. c_octs = c_octs || BBS.serialize(commitment_arr)
+  c_octs = concat(c_octs, serialize(commitment_arr));
+  // 5. c_octs = c_octs || I2OSP(length(ph), 8) || ph
+  c_octs = concat(c_octs, concat(i2osp(ph.length, 8), ph));
+  // 6. return BBS.hash_to_scalar(c_octs, hash_to_scalar_dst)
   const c = await hash_to_scalar(c_octs, dst, api_id);
-  // 3. return hash_to_scalar(c_octs, challenge_dst)
   if(GEN_TRACE_INFO) {
     const info = {
-      info: 'from ProofWithNymChallengeCalculate',
-      Abar: bytesToHex(Abar.toRawBytes(true)),
-      Bbar: bytesToHex(Bbar.toRawBytes(true)),
-      D: bytesToHex(D.toRawBytes(true)),
-      T1: bytesToHex(T1.toRawBytes(true)),
-      T2: bytesToHex(T2.toRawBytes(true)),
+      info: 'from ProofWithPseudonymChallengeCalculate',
+      Abar: bytesToHex(Abar.toBytes(true)),
+      Bbar: bytesToHex(Bbar.toBytes(true)),
+      D: bytesToHex(D.toBytes(true)),
+      T1: bytesToHex(T1.toBytes(true)),
+      T2: bytesToHex(T2.toBytes(true)),
       domain: numberToHex(domain, SCALAR_LENGTH),
-      pseudonym: bytesToHex(pseudonym.toRawBytes(true)),
-      OP: bytesToHex(OP.toRawBytes(true)),
-      Ut: bytesToHex(Ut.toRawBytes(true)),
+      pseudonym: bytesToHex(pseudonym.toBytes(true)),
+      Ut: bytesToHex(Ut.toBytes(true)),
+      N,
       challenge: numberToHex(c, SCALAR_LENGTH)
     };
     console.log(JSON.stringify(info, null, 2));
@@ -382,113 +663,322 @@ async function ProofWithNymChallengeCalculate(init_res, pseudonym_init_res, i_ar
   return c;
 }
 
-export async function ProofVerifyWithNym(PK, proof, header, ph, pseudonym_bytes, context_id,
-  L, disclosed_messages, disclosed_committed_messages, disclosed_indexes,
-  disclosed_committed_indexes, api_id) {
-  // Deserialization:
-  const pseudonym = bls.G1.ProjectivePoint.fromHex(pseudonym_bytes);
-  // 1. proof_len_floor = 2 * octet_point_length + 3 * octet_scalar_length
-  const proofLenFloor = 3 * POINT_LENGTH + 4 * SCALAR_LENGTH; // WAS 4 * SCALAR_LENGTH
-  // 2. if length(proof) < proof_len_floor, return INVALID
-  if(proof.length < proofLenFloor) {
+/**
+ * Pseudonym proof verification. Verifies a BBS proof with pseudonym, including
+ * any committed disclosure.
+ *
+ * @param {Uint8Array} PK - Public key as a compressed G2 point raw bytes.
+ * @param {Uint8Array} proof - A previously computed proof.
+ * @param {Uint8Array} header - Header used when signature was created.
+ * @param {Uint8Array} ph - Presentation header, used during proof creation.
+ * @param {Uint8Array|object} pseudonym - The pseudonym, either a G1 point or
+ * its compressed octet encoding.
+ * @param {Uint8Array} context_id - Context (or verifier) id as a byte array.
+ * @param {number} length_nym_vector - The length of the nym secrets vector.
+ * @param {number} issuer_known_messages_no - Total number of signer messages.
+ * @param {Array} disclosed_messages - Array of duplets of the form
+ * [string, Uint8Array] where the string can take the  values "RAW" or "HASH" and
+ * the Uint8Array is the message value, where disclosed signer messages are
+ * followed by disclosed prover messages.
+ * @param {Array} message_disclosures - Vector of strings in "HIDE", "DISCLOSE",
+ * "COMMIT" covering all signer messages followed by all prover messages.
+ * @param {string} api_id - The API id for the signature suite.
+ * @returns {boolean} - True if the proof is VALID, false otherwise.
+ */
+export async function ProofVerifyWithNym(PK, proof, header = new Uint8Array(),
+  ph = new Uint8Array(), pseudonym, context_id, length_nym_vector,
+  issuer_known_messages_no = 0, disclosed_messages = [], message_disclosures = [],
+  api_id = '') {
+  try {
+    // Deserialization:
+    // 1. bbs_proof_len = OS2IP(proof[0..7])
+    if(proof.length < 8) {
+      return false;
+    }
+    const bbs_proof_len = Number(os2ip(proof.slice(0, 8)));
+    // 2. undisclosed_msgs_no = (bbs_proof_len - 3 * octet_point_length
+    //                           - 4 * octet_scalar_length) / octet_scalar_length
+    const bbsProofLenFloor = 3 * POINT_LENGTH + 4 * SCALAR_LENGTH;
+    if(bbs_proof_len < bbsProofLenFloor ||
+      (bbs_proof_len - bbsProofLenFloor) % SCALAR_LENGTH !== 0) {
+      return false;
+    }
+    const undisclosed_msgs_no = (bbs_proof_len - bbsProofLenFloor) / SCALAR_LENGTH;
+    // 3. proof_msgs_no = undisclosed_msgs_no + length(disclosed_messages)
+    const proof_msgs_no = undisclosed_msgs_no + disclosed_messages.length;
+    // 4. if proof_msgs_no == 0, return INVALID
+    if(proof_msgs_no === 0) {
+      return false;
+    }
+    // 5. total_msgs_no = proof_msgs_no - 1 - length_nym_vector
+    if(!Number.isInteger(length_nym_vector) || length_nym_vector < 1) {
+      return false;
+    }
+    const total_msgs_no = proof_msgs_no - 1 - length_nym_vector;
+    if(total_msgs_no < 0) {
+      return false;
+    }
+    // 6. if issuer_known_messages_no > total_msgs_no, return INVALID
+    if(issuer_known_messages_no > total_msgs_no) {
+      return false;
+    }
+    // 7. if length(message_disclosures) != total_msgs_no, return INVALID
+    // 8. keys of message_disclosures are 0..total_msgs_no - 1 (array form)
+    if(message_disclosures.length !== total_msgs_no) {
+      return false;
+    }
+    // 9. if any value in message_disclosures is not one of DISCLOSE, HIDE,
+    //    or COMMIT, return INVALID
+    const allowed = ['DISCLOSE', 'HIDE', 'COMMIT'];
+    if(!message_disclosures.every(d => allowed.includes(d))) {
+      return false;
+    }
+    // 10. disclosed_indexes, 11. commitment_indexes, in ascending order
+    const disclosed_indexes = [];
+    const commitment_indexes = [];
+    for(let i = 0; i < total_msgs_no; i++) {
+      if(message_disclosures[i] === 'DISCLOSE') {
+        disclosed_indexes.push(i);
+      }
+      if(message_disclosures[i] === 'COMMIT') {
+        commitment_indexes.push(i);
+      }
+    }
+    // 12. if length(disclosed_indexes) != length(disclosed_messages),
+    //     return INVALID
+    if(disclosed_indexes.length !== disclosed_messages.length) {
+      return false;
+    }
+    // 13. proof_index(i) = i if i < issuer_known_messages_no, i + 1 otherwise
+    const proof_index = i => (i < issuer_known_messages_no ? i : i + 1);
+    // 14. proof_disclosed_indexes = (proof_index(i) for i in disclosed_indexes)
+    // 15. proof_commitment_indexes = (proof_index(i) for i in commitment_indexes)
+    const proof_disclosed_indexes = disclosed_indexes.map(proof_index);
+    const proof_commitment_indexes = commitment_indexes.map(proof_index);
+    // Pseudonym must be a valid G1 point that is not the identity.
+    const pseudonym_pt = (pseudonym instanceof Uint8Array) ?
+      bls.G1.Point.fromBytes(pseudonym) : pseudonym;
+    pseudonym_pt.assertValidity();
+    if(pseudonym_pt.equals(bls.G1.Point.ZERO)) {
+      return false;
+    }
+    // Procedure:
+    // 1. generators = BBS.create_generators(issuer_known_messages_no + 1, api_id)
+    // 2. blind_generators = BBS.create_generators(total_msgs_no -
+    //      issuer_known_messages_no + length_nym_vector + 1, "BLIND_" || api_id)
+    if(TIME_PERF) {
+      startTime = new Date();
+    }
+    const gens = await prepareGenerators(issuer_known_messages_no + 1, api_id);
+    const blindGens = await prepareGenerators(total_msgs_no - issuer_known_messages_no +
+      length_nym_vector + 1, 'BLIND_' + api_id);
+    if(TIME_PERF) {
+      finishTime = new Date();
+      console.log(`ProofVerifyWithNym:prepareGenerators: ${finishTime - startTime}`);
+    }
+    const combinedGens = {
+      P1: gens.P1,
+      generators: [...gens.generators, ...blindGens.generators]
+    };
+    // 3. message_scalars = messages_to_scalars(disclosed_messages, api_id)
+    const message_scalars = await messages_to_scalars(disclosed_messages, api_id);
+    // 4. result = CoreProofVerifyWithNym(PK, proof, pseudonym, context_id,
+    //      length_nym_vector, generators.append(blind_generators), header, ph,
+    //      message_scalars, proof_disclosed_indexes, proof_commitment_indexes, api_id)
+    // 5. return result
+    return await CoreProofVerifyWithNym(PK, proof, pseudonym_pt, context_id,
+      length_nym_vector, combinedGens, header, ph, message_scalars,
+      proof_disclosed_indexes, proof_commitment_indexes, api_id);
+  } catch(err) {
     if(GEN_TRACE_INFO) {
-      console.log('from ProofVerifyWithNym: proof is too short.');
+      console.log(`ProofVerifyWithNym: INVALID, ${err.message}`);
     }
     return false;
   }
-  // 3. U = floor((length(proof) - proof_len_floor) / octet_scalar_length)
-  const U = Math.floor((proof.length - proofLenFloor) / SCALAR_LENGTH);
-  // 4. total_no_messages = length(disclosed_indexes) + length(disclosed_committed_indexes) + U
-  const totalNumMessages = disclosed_indexes.length + U - 1; // WAS + U - 1
-  // 5. M = total_no_messages - L
-  const M = totalNumMessages - L;
-  // Procedure:
-  // 6.  indexes = ()
-  let indexes = [];
-  // 7.  indexes.append(disclosed_indexes)
-  indexes = indexes.concat(disclosed_indexes);
-  // 8.  for j in disclosed_commitment_indexes: indexes.append(j + L + 1)
-  for(const j of disclosed_committed_indexes) {
-    indexes.push(j + L + 1);
-  }
-  const [msg_scalars, combinedGens] = await prepare_parameters(disclosed_messages,
-    disclosed_committed_messages, L + 1, M + 1, null, api_id);
-  // 9.  result = CoreProofVerifyWithNym(PK, proof, Pseudonym, context_id,
-  //       generators.append(blind_generators), header, ph, message_scalars, indexes, api_id)
-  const result = await CoreProofVerifyWithNym(PK, proof, pseudonym, context_id, combinedGens,
-    header, ph, msg_scalars, disclosed_indexes, api_id);
-  // 10. return result
-  return result;
 }
 
-async function CoreProofVerifyWithNym(PK, proof, pseudonym, context_id, gens,
-  header, ph, disclosed_messages, disclosed_indexes, api_id) {
+/**
+ * CoreProofVerifyWithNym: Verifies a BBS proof with pseudonym, including any
+ * committed disclosure commitments.
+ *
+ * @param {Uint8Array} PK - Public key as a compressed G2 point raw bytes.
+ * @param {Uint8Array} proof - A previously computed proof.
+ * @param {object} pseudonym - The pseudonym, a G1 point.
+ * @param {Uint8Array} context_id - Context (or verifier) id as a byte array.
+ * @param {number} length_nym_vector - The length of the nym secrets vector.
+ * @param {object} gens - Containing an array of group G1 generators
+ * (generators.append(blind_generators)) and the point P1.
+ * @param {Uint8Array} header - Header used when signature was created.
+ * @param {Uint8Array} ph - Presentation header, used during proof creation.
+ * @param {Array} disclosed_messages - Scalars of the disclosed messages.
+ * @param {Array} disclosed_indexes - Strictly ascending indexes of the
+ * disclosed messages.
+ * @param {Array} commitment_indexes - Strictly ascending indexes of the
+ * messages used in committed disclosure.
+ * @param {string} api_id - The API id for the signature suite.
+ * @returns {boolean} - True if the proof is VALID, false otherwise.
+ */
+async function CoreProofVerifyWithNym(PK, proof, pseudonym, context_id, length_nym_vector,
+  gens, header, ph, disclosed_messages, disclosed_indexes, commitment_indexes, api_id) {
+  // Parameters:
+  // (Y_0, Y_1) = BBS.create_generators(2, "COM_DIS_" || api_id)
+  const comGens = await prepareGenerators(2, 'COM_DIS_' + api_id);
+  const [Y_0, Y_1] = comGens.generators;
   // Deserialization:
-  // 1. proof_result = octets_to_proof(proof)
-  // 2. if proof_result is INVALID, return INVALID
-  let proof_result;
-  try {
-    proof_result = octets_to_proof(proof);
-  } catch{
-    // console.log('Problem with octets_to_proof');
+  // 1.  W = BBS.octets_to_pubkey(PK)
+  // 2.  if W is INVALID, return INVALID
+  const W = octets_to_pubkey(PK);
+  // 3.  proof_res = Blind.octets_to_proof(proof, length(commitment_indexes))
+  // 4.  if proof_res is INVALID, return INVALID
+  // 5.  (bbs_proof_res, commitments_proof_res) = proof_res
+  const [bbs_proof_res, commitments_proof_res] = octets_to_proof(proof,
+    commitment_indexes.length);
+  // 6.  (Abar, Bbar, D, e^, r1^, r3^, hats, cp) = bbs_proof_res
+  const {Abar, Bbar, mHatU: hats, c: cp} = bbs_proof_res;
+  // 7.  (commitments, commitments_proof) = commitments_proof_res
+  const {commitments, s_vect: commitments_proof} = commitments_proof_res;
+  // 8.  N = length(commitments)
+  // 9.  if length(commitments_proof) != N, return INVALID
+  // 10. if length(commitment_indexes) != N, return INVALID
+  const Nc = commitments.length;
+  if(commitments_proof.length !== Nc || commitment_indexes.length !== Nc) {
     return false;
   }
-  // 3. (Abar, Bbar, r2^, r3^, commitments, cp) = proof_result
-  // Issue octets_to_proof returns: {Abar, Bbar, D, eHat, r1Hat, r3Hat, mHatU, c};
-  const {Abar, Bbar, D, eHat, r1Hat, r3Hat, mHatU, c} = proof_result;
-  // 4. W = octets_to_pubkey(PK)
-  // 5. if W is INVALID, return INVALID
-  const W = bls.G2.ProjectivePoint.fromHex(PK);
-  // 6. R = length(disclosed_indexes)
+  // 11. U = length(hats)
+  // 12. R = length(disclosed_indexes)
+  // 13. if length(disclosed_messages) != R, return INVALID
+  // 14. L = R + U
+  const U = hats.length;
   const R = disclosed_indexes.length;
-  // 7. (i1, ..., iR) = disclosed_indexes
-  // ABORT if:
-  // 1. for i in disclosed_indexes, i < 1 or i > R + length(commitments) - 1
-  // Procedure:
-  // 1. init_res = BBS.ProofVerifyInit(PK, proof_result, header, generators, messages, disclosed_indexes, api_id)
-  const init_res = await ProofVerifyInit(PK, proof_result, gens, header,
-    disclosed_messages, disclosed_indexes, api_id);
-  // 2. pseudonym_init_res = NymProofVerifyInit(Pseudonym, context_id, commitments[-1], cp)
-  // 3. if pseudonym_init_res is INVALID, return INVALID
-  const nym_secret_commitment = mHatU.at(-1); // comes at the end of all the proof commitments
-  // NymProofVerifyInit(pseudonym, context_id, nym_secret_commitment, proof_challenge, api_id)
-  const pseudonym_init_res = await NymProofVerifyInit(pseudonym, context_id, nym_secret_commitment,
-    c, api_id);
-  // 4. challenge = ProofWithNymChallengeCalculate(init_res, pseudonym_init_res, disclosed_indexes,
-  //                  messages, ph, api_id)
-  const challenge = await ProofWithNymChallengeCalculate(init_res, pseudonym_init_res, disclosed_indexes,
-    disclosed_messages, ph, api_id);
-  // 5. if cp != challenge, return INVALID
-  if(c !== challenge) {
-    console.log('challenge failed');
+  if(disclosed_messages.length !== R) {
     return false;
   }
-  // 6. if e(Abar, W) * e(Bbar, -BP2) != Identity_GT, return INVALID
-  // Compute item in G2
-  const negP2 = bls.G2.ProjectivePoint.BASE.negate();
-  // Compute items in GT, i.e., Fp12
+  const L = R + U;
+  // 15. if commitment_indexes is not a strictly ascending list of integers
+  //     in 0..L - 1, return INVALID
+  // 16. if disclosed_indexes is not a strictly ascending list of integers
+  //     in 0..L - 1, return INVALID
+  const strictlyAscendingInRange = idxs => idxs.every((idx, i) =>
+    Number.isInteger(idx) && idx >= 0 && idx < L && (i === 0 || idx > idxs[i - 1]));
+  if(!strictlyAscendingInRange(commitment_indexes) ||
+    !strictlyAscendingInRange(disclosed_indexes)) {
+    return false;
+  }
+  // 17. if disclosed_indexes and commitment_indexes are not disjoint,
+  //     return INVALID
+  if(commitment_indexes.some(idx => disclosed_indexes.includes(idx))) {
+    return false;
+  }
+  // 18. if length_nym_vector < 1 or length_nym_vector > U, return INVALID
+  const Nn = length_nym_vector;
+  if(Nn < 1 || Nn > U) {
+    return false;
+  }
+  // 19. if any i in disclosed_indexes or in commitment_indexes has
+  //     i >= L - length_nym_vector, return INVALID
+  if([...disclosed_indexes, ...commitment_indexes].some(idx => idx >= L - Nn)) {
+    return false;
+  }
+  // 20. undisclosed_indexes = (0, 1, ..., L - 1) \ disclosed_indexes
+  // 21. (j1, ..., jU) = undisclosed_indexes
+  // 22. (m^_j1, ..., m^_jU) = hats
+  // 23. (C_1, ... C_N) = commitments
+  // 24. (s^_1, ..., s^_N) = commitments_proof
+  const undisclosed_indexes = [];
+  for(let i = 0; i < L; i++) {
+    if(!disclosed_indexes.includes(i)) {
+      undisclosed_indexes.push(i);
+    }
+  }
+  // Procedure:
+  // 1. combined_header = header || I2OSP(length_nym_vector, 8)
+  const combined_header = concat(header, i2osp(Nn, 8));
+  // 2. init_res = BBS.ProofVerifyInit(PK, bbs_proof_res, generators,
+  //                  combined_header, disclosed_messages, disclosed_indexes, api_id)
+  // 3. if init_res is INVALID, return INVALID
+  if(TIME_PERF) {
+    startTime = new Date();
+  }
+  const init_res = await ProofVerifyInit(PK, bbs_proof_res, gens, combined_header,
+    disclosed_messages, disclosed_indexes, api_id);
+  if(TIME_PERF) {
+    finishTime = new Date();
+    console.log(`ProofVerifyWithNym:CoreProofVerifyWithNym:ProofVerifyInit(BBS) : ${finishTime - startTime}`);
+  }
+  // 4. for i in (1, 2, ..., N):
+  const CHats = [];
+  for(let i = 0; i < Nc; i++) {
+    // 5. idx = commitment_indexes[i]
+    const idx = commitment_indexes[i];
+    // 6. let k be the integer such that j_k == idx
+    const k = undisclosed_indexes.indexOf(idx);
+    // 7. C^_i = Y_0 * s^_i + Y_1 * m^_k - C_i * cp
+    CHats.push(Y_0.multiply(commitments_proof[i]).add(Y_1.multiply(hats[k]))
+      .subtract(commitments[i].multiply(cp)));
+  }
+  // 8. commitment_init_res = {commitments: (C_1, ..., C_N),
+  //                           commitments_proofs: (C^_1, ...,C^_N),
+  //                           commitment_indexes: commitment_indexes}
+  const commitment_init_res = {commitments, commitments_proofs: CHats, commitment_indexes};
+  // 9.  pseudonym_init_res = PseudonymProofVerifyInit(pseudonym, context_id,
+  //                              hats[-length_nym_vector], cp)
+  // 10. if pseudonym_init_res is INVALID, return INVALID
+  if(TIME_PERF) {
+    startTime = new Date();
+  }
+  const pseudonym_init_res = await PseudonymProofVerifyInit(pseudonym, context_id,
+    hats.slice(-Nn), cp, api_id);
+  if(TIME_PERF) {
+    finishTime = new Date();
+    console.log(`ProofVerifyWithNym:CoreProofVerifyWithNym:PseudonymProofVerifyInit : ${finishTime - startTime}`);
+  }
+  // 11. challenge = ProofWithPseudonymChallengeCalculate(init_res,
+  //        commitment_init_res, pseudonym_init_res, disclosed_messages,
+  //        disclosed_indexes, ph, api_id)
+  const challenge = await ProofWithPseudonymChallengeCalculate(init_res, commitment_init_res,
+    pseudonym_init_res, disclosed_messages, disclosed_indexes, ph, api_id);
+  // 12. if cp != challenge, return INVALID
+  if(cp !== challenge) {
+    return false;
+  }
+  // 13. if e(Abar, W) * e(Bbar, -BP2) != Identity_GT, return INVALID
+  const negP2 = bls.G2.Point.BASE.negate();
   const ptGT1 = bls.pairing(Abar, W);
   const ptGT2 = bls.pairing(Bbar, negP2);
   let result = bls.fields.Fp12.mul(ptGT1, ptGT2);
   result = bls.fields.Fp12.finalExponentiate(result); // See noble BLS12-381
-  const valid = await bls.fields.Fp12.eql(result, bls.fields.Fp12.ONE);
-  console.log(`equality test: ${valid}`);
-  return valid;
+  // 14. return VALID
+  return bls.fields.Fp12.eql(result, bls.fields.Fp12.ONE);
 }
 
-async function NymProofVerifyInit(pseudonym, context_id, nym_secret_commitment, proof_challenge, api_id) {
-  // Procedure:
-  // 1. OP = hash_to_curve_g1(context_id)
-  const OP = await hash_to_curve_g1(context_id, api_id);
-  // 2. Uv = OP * nym_secret_commitment - Pseudonym * proof_challenge
-  let Uv = OP.multiply(nym_secret_commitment);
+async function PseudonymProofVerifyInit(pseudonym, context_id, nym_secret_commitments, proof_challenge, api_id) {
+  let Uv;
+  // Using Horner's rule. https://en.wikipedia.org/wiki/Horner%27s_method
+  const OP = await hash_to_curve_g1(context_id, api_id); // What should we choose?
+  const dst = new TextEncoder().encode(api_id + 'VECT_NYM_SECRETS');
+  const z = await hash_to_scalar(context_id, dst, api_id);
+  // let poly_eval_proof = nym_secret_commitments[0];
+  // let z_n = z;
+  // for(let i = 1; i < nym_secret_commitments.length; i++) {
+  //   poly_eval_proof = bls.fields.Fr.add(poly_eval_proof,
+  //     bls.fields.Fr.mul(nym_secret_commitments[i], z_n));
+  //   z_n = bls.fields.Fr.mul(z_n, z); // z_n *= z; n field
+  // }
+  // Below uses Horner's rule to evaluate the polynomial.
+  let poly_eval_proof = nym_secret_commitments.at(-1);
+  for(let i = nym_secret_commitments.length - 2; i >= 0; i--) {
+    poly_eval_proof = bls.fields.Fr.add(nym_secret_commitments[i],
+      bls.fields.Fr.mul(poly_eval_proof, z));
+  }
+  Uv = OP.multiply(poly_eval_proof);
   Uv = Uv.subtract(pseudonym.multiply(proof_challenge));
+
   // 3. if Uv == Identity_G1, return INVALID
-  if(Uv.equals(bls.G1.ProjectivePoint.ZERO)) {
+  if(Uv.equals(bls.G1.Point.ZERO)) {
     throw new Error('Uv equals Identity_G1, Invalid!');
   }
   // 4. return (Pseudonym, OP, Uv)
-  return [pseudonym, OP, Uv];
+  return [pseudonym, context_id, Uv];
 }
 
 export async function hash_to_curve_g1(thing, api_id) {

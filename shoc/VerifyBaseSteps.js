@@ -22,7 +22,7 @@ import { canonicalizeAndGroup } from "@digitalbazaar/di-sd-primitives";
 import { createShuffledIdLabelMapFunction } from '../lib/labelMaps.js';
 import jsonld from "jsonld";
 import { localLoader } from "../lib/documentLoader.js";
-import { bytesToHex, concatBytes } from "@noble/hashes/utils";
+import { bytesToHex, concatBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 import { base64url } from "multiformats/bases/base64";
 
 jsonld.documentLoader = localLoader; // Local loader for JSON-LD
@@ -67,11 +67,11 @@ for (const suite of suites) {
   const proofConfig = klona(proof);
   delete proofConfig.proofValue; // Don't forget to remove this
   const proofCanon = await proofConfigCanon(proofConfig, document, hash);
-  const proofHash = hashFunc(proofCanon);
+  const proofHash = hashFunc(utf8ToBytes(proofCanon));
   console.log(`proofHash: ${bytesToHex(proofHash)}`);
 
   const mandatoryCanon = [...mandatoryMatch.values()].join("");
-  const mandatoryHash = hashFunc(mandatoryCanon);
+  const mandatoryHash = hashFunc(utf8ToBytes(mandatoryCanon));
   console.log(`mandatory hash: ${bytesToHex(mandatoryHash)}`);
 
   // Rebuild the Merkle root from the salt seed and the statements

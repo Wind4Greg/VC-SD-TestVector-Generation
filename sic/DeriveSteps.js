@@ -18,7 +18,7 @@ import {createDisclosureData} from '../lib/sdCommon.js';
 import { mkdir, readFile, writeFile } from 'fs/promises'
 import jsonld from 'jsonld'
 import { localLoader } from '../lib/documentLoader.js'
-import { bytesToHex, concatBytes } from '@noble/hashes/utils'
+import { bytesToHex, concatBytes } from '@noble/hashes/utils.js'
 import { base58btc } from 'multiformats/bases/base58'
 import { base64url } from 'multiformats/bases/base64'
 // For serialization of JavaScript Map via JSON

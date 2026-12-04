@@ -7,7 +7,7 @@ import { readFile } from 'fs/promises'
 import cbor from 'cbor'
 import { encode } from 'cborg'
 import { Encoder } from 'cbor-x'
-import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
 import { encode as encode2 } from 'cbor2'
 
 const data = JSON.parse(

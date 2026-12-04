@@ -4,17 +4,60 @@
 /*global TextEncoder, console*/
 /* eslint-disable max-len */
 import {bytesToHex, calculate_domain, calculate_random_scalars, concat,
-  hash_to_scalar, messages_to_scalars, numberToHex, os2ip, prepareGenerators,
-  proofGen, proofVerify, serialize, signature_to_octets, verify}
+  hash_to_scalar, i2osp, numberToHex, octets_to_proof as bbs_octets_to_proof,
+  octets_to_pubkey, octets_to_sig, os2ip, prepareGenerators, ProofFinalize,
+  ProofInit, ProofVerifyInit, serialize, signature_to_octets, verify}
   from './BBS.js';
-import {bls12_381 as bls} from '@noble/curves/bls12-381';
+import {bls12_381 as bls} from '@noble/curves/bls12-381.js';
 
 const GEN_TRACE_INFO = false; // Set to true to send trace info to console.
+const GEN_TRACE_OBJECT = true; // Set to true to generate trace info object for test vector generation.
+export const traceInfo = {};
 
 const SCALAR_LENGTH = 32;
 // const EXPAND_LEN = 48;
 const POINT_LENGTH = 48;
 const rPrimeOrder = bls.fields.Fr.ORDER; // prime order of the subgroups G1, G2
+
+/**
+ * This function converts (hashes) byte array messages into scalars representing
+ * the messages for use in signature/proof operations.
+ *
+ * @async
+ * @param {Array} messages - Array of duplets of the form
+ * [string, Uint8Array] where the string can take the  values "RAW" or "HASH" and
+ * the Uint8Array is the message value. The string indicates whether the Uint8Array
+ * should be hashed to a scalar or converted directly to a scalar.
+ * Uint8Array is converted to a JavaScript BigInt and no hashing is performed
+ *
+ * @param {string} api_id - The API id for the signature suite.
+ * @returns {Array} - An array of scalars (bigint) representing the messages.
+ */
+export async function messages_to_scalars(messages, api_id) {
+  const dst = new TextEncoder().encode(
+    api_id + 'MAP_MSG_TO_SCALAR_AS_HASH_'
+  );
+  const scalars = [];
+  for(let i = 0; i < messages.length; i++) {
+    const msg = messages[i];
+    // Check if Uint8Array or Object with type information
+    if(!Array.isArray(msg)) { // just a Uint8Array value so hash it
+      const stuff = await hash_to_scalar(msg, dst, api_id);
+      scalars.push(stuff);
+    } else {
+      switch(msg[0]) {
+        case 'RAW':
+          scalars.push(os2ip(msg[1]));
+          break;
+        case 'HASH':
+          const stuff = await hash_to_scalar(msg[1], dst, api_id);
+          scalars.push(stuff);
+          break;
+      }
+    }
+  }
+  return scalars;
+}
 
 /**
  * This operation is used by the Prover to create commitment to a set of
@@ -24,8 +67,9 @@ const rPrimeOrder = bls.fields.Fr.ORDER; // prime order of the subgroups G1, G2
  *  commitment and its proof of correctness (commitment_with_proof), as well as
  *  the random scalar used to blind the commitment (secret_prover_blind).
  *
- * @param {Array} messages - A vector of octet strings, messages, to be
- * committed. If not supplied it defaults to the empty array.
+ * @param {Array} committed_messages - Array of duplets of the form
+ * [string, Uint8Array] where the string can take the  values "RAW" or "HASH" and
+ * the Uint8Array is the message value.
  * @param {string} api_id - The API id for the signature suite.
  * @param {Function} rand_scalars - A function for generating cryptographically
  *  secure random or pseudo random scalars.
@@ -33,13 +77,15 @@ const rPrimeOrder = bls.fields.Fr.ORDER; // prime order of the subgroups G1, G2
  * and a the secret_prover_blind scalar in that order.
  */
 
-export async function commit(messages, api_id,
+export async function Commit(committed_messages, api_id,
   rand_scalars = calculate_random_scalars) {
-  // 1. committed_message_scalars = BBS.messages_to_scalars(committed_messages, api_id)
-  const msgScalars = await messages_to_scalars(messages, api_id);
-  const M = messages.length;
+  const msgScalars = await messages_to_scalars(committed_messages, api_id);
+  const M = committed_messages.length;
   // 2. blind_generators = BBS.create_generators(length(committed_message_scalars) + 1, "BLIND_" || api_id)
+  const startTime = new Date();
   const gens = await prepareGenerators(M + 1, 'BLIND_' + api_id);
+  const endTime = new Date();
+  // console.log(`Create generators time = ${endTime - startTime}ms`);
   const blind_generators = gens.generators.slice(0, M + 1);
   // 3. return CoreCommit(committed_message_scalars, blind_generators, api_id)
   return CoreCommit(blind_generators, msgScalars, api_id, rand_scalars);
@@ -48,17 +94,17 @@ export async function commit(messages, api_id,
 /**
  *
  * @param {Array} blind_generators - An array of blind generators including Q2.
- * @param {Array} committed_msg_scalars - An array of message scalars for the committed messages.
+ * @param {Array} committed_message_scalars - An array of message scalars for the committed messages.
  * @param {string} api_id - The API id for the signature suite.
  * @param {Function} rand_scalars - A function for generating cryptographically
  * secure random or pseudo random scalars.
  * @returns {Array}  - Comprising an octet string (Uint8Array) for the commitment with proof
  * and a the secret_prover_blind scalar in that order.
  */
-export async function CoreCommit(blind_generators, committed_msg_scalars, api_id, rand_scalars) {
+export async function CoreCommit(blind_generators, committed_message_scalars, api_id, rand_scalars) {
   // Deserialization:
   // 1. M = length(committed_messages)
-  const M = committed_msg_scalars.length;
+  const M = committed_message_scalars.length;
   // 2. if length(blind_generators) != M + 1, return INVALID
   if(blind_generators.length !== M + 1) {
     throw new TypeError('Wrong size blind_generator array');
@@ -69,13 +115,15 @@ export async function CoreCommit(blind_generators, committed_msg_scalars, api_id
   // 1. (secret_prover_blind, s~, m~_1, ..., m~_M) = BBS.get_random_scalars(M + 2)
   const [secret_prover_blind, s_tilde, ...m_tildes] = await rand_scalars(M + 2);
   // 2. C = Q_2 * secret_prover_blind + J_1 * msg_1 + ... + J_M * msg_M
+  const startCommit = new Date();
   let C = Q_2.multiply(secret_prover_blind);
-  for(let i = 0; i < committed_msg_scalars.length; i++) {
-    C = C.add(J[i].multiply(committed_msg_scalars[i]));
+  for(let i = 0; i < committed_message_scalars.length; i++) {
+    C = C.add(J[i].multiply(committed_message_scalars[i]));
   }
+  const endCommit = new Date();
   // 3. Cbar = Q_2 * s~ + J_1 * m~_1 + ... + J_M * m~_M
   let Cbar = Q_2.multiply(s_tilde);
-  for(let i = 0; i < committed_msg_scalars.length; i++) {
+  for(let i = 0; i < committed_message_scalars.length; i++) {
     Cbar = Cbar.add(J[i].multiply(m_tildes[i]));
   }
   // 4. challenge = calculate_blind_challenge(C, Cbar, blind_generators, api_id)
@@ -88,13 +136,15 @@ export async function CoreCommit(blind_generators, committed_msg_scalars, api_id
   const mHat = [];
   for(let i = 0; i < M; i++) {
     const mHati = bls.fields.Fr.add(m_tildes[i],
-      bls.fields.Fr.mul(committed_msg_scalars[i], challenge));
+      bls.fields.Fr.mul(committed_message_scalars[i], challenge));
     mHat.push(mHati);
   }
   // 7. proof = (s^, (m^_1, ..., m^_M), challenge)
   const proof = [s_hat, ...mHat, challenge];
   // 8. commit_with_proof = commitment_with_proof_to_octets(C, proof)
   const commit_with_proof_octs = commitment_with_proof_to_octets(C, proof);
+  const endProof = new Date();
+  // console.log(`Commit time = ${endCommit - startCommit}ms, proof time = ${endProof - endCommit}ms`);
   // 9. return (commit_with_proof, secret_prover_blind)
   if(GEN_TRACE_INFO) {
     const info = {
@@ -103,10 +153,17 @@ export async function CoreCommit(blind_generators, committed_msg_scalars, api_id
       secret_prover_blind: numberToHex(secret_prover_blind, SCALAR_LENGTH),
       s_tilde: numberToHex(s_tilde, SCALAR_LENGTH),
       m_tildes: m_tildes.map(m => numberToHex(m, SCALAR_LENGTH)),
-      C: bytesToHex(C.toRawBytes(true)),
-      Cbar: bytesToHex(Cbar.toRawBytes(true))
+      C: bytesToHex(C.toBytes(true)),
+      Cbar: bytesToHex(Cbar.toBytes(true))
     };
     console.log(JSON.stringify(info, null, 2));
+  }
+  if(GEN_TRACE_OBJECT) {
+    traceInfo['CoreCommit'] = {
+      count_random_scalars: M + 2,
+      s_tilde: numberToHex(s_tilde, SCALAR_LENGTH),
+      m_tildes: m_tildes.map(m => numberToHex(m, SCALAR_LENGTH)),
+    };
   }
   return [commit_with_proof_octs, secret_prover_blind];
 }
@@ -187,8 +244,8 @@ async function CoreCommitVerify(commitment, commitment_proof, blind_generators, 
       cv: numberToHex(cv, SCALAR_LENGTH),
       comparisonCheck: `cv == cp ${cv == cp}`,
       sizeCheck: `cp > order: ${rPrimeOrder < cp}`,
-      C: bytesToHex(commitment.toRawBytes(true)),
-      Cbar: bytesToHex(Cbar.toRawBytes(true))
+      C: bytesToHex(commitment.toBytes(true)),
+      Cbar: bytesToHex(Cbar.toBytes(true))
     };
     console.log(JSON.stringify(info, null, 2));
   }
@@ -200,19 +257,19 @@ async function CoreCommitVerify(commitment, commitment_proof, blind_generators, 
  *
  * @param {Uint8Array} commitment_with_proof - Commitment with proof encoded in
  * a octet array.
- * @param {object} blindGens - A (blind) BBS generator object.
+ * @param {object} blind_generators - A (blind) BBS generator object.
  * @param {string} api_id - The API id for the signature suite.
  * @returns {Array} [commit, blind_gen_no], a tuple comprising a commitment, and the
  * number of commitment generators used. Or throws an Exception.
  */
 export async function deserialize_and_validate_commit(commitment_with_proof,
-  blindGens, api_id) {
+  blind_generators, api_id) {
   // 1. if commitment_with_proof is the empty string (""), return Identity_G1
   if(!commitment_with_proof) {
-    return bls.G1.ProjectivePoint.ZERO;
+    return bls.G1.Point.ZERO;
   }
   if(commitment_with_proof.length == 0) {
-    return bls.G1.ProjectivePoint.ZERO;
+    return bls.G1.Point.ZERO;
   }
 
   // 2. com_res = octets_to_commitment_with_proof(commitment_with_proof)
@@ -222,14 +279,14 @@ export async function deserialize_and_validate_commit(commitment_with_proof,
   const [commit, ...commit_proof] = com_res;
   // 5. if length(commit_proof[1]) + 1 != length(blind_generators), return INVALID
   const M = commit_proof[1].length;
-  if(blindGens.generators.length < M + 1) {
+  if(blind_generators.generators.length < M + 1) {
     throw new TypeError('not enough generators');
   }
   // 6. validation_res = CoreCommitVerify(commit, commit_proof, blind_generators, api_id)
   // 7. if validation_res is INVALID, return INVALID
   // 8. commitment
-  const blind_generators = blindGens.generators.slice(0, M + 1);
-  const res = await CoreCommitVerify(commit, commit_proof, blind_generators, api_id);
+  const blind_generators_copy = blind_generators.generators.slice(0, M + 1);
+  const res = await CoreCommitVerify(commit, commit_proof, blind_generators_copy, api_id);
   if(!res) {
     throw new TypeError('Commitment did not validate!');
   }
@@ -247,7 +304,7 @@ function octets_to_commitment_with_proof(commitment_octs) {
   const C_octets = commitment_octs.slice(0, POINT_LENGTH);
   // console.log(`C_octets length = ${C_octets.length}`);
   // 4.  C = octets_to_point_g1(C_octets)
-  const C = bls.G1.ProjectivePoint.fromHex(C_octets);
+  const C = bls.G1.Point.fromBytes(C_octets);
   // TODO: Perform these checks...`
   // 5.  if C is INVALID, return INVALID
   // 6.  if C == Identity_G1, return INVALID
@@ -300,18 +357,15 @@ function octets_to_commitment_with_proof(commitment_octs) {
  * @param {Uint8Array} commitment_with_proof - An octet array of the commitment
  * with proof.
  * @param {Uint8Array} header - Header as a byte array.
- * @param {Array} messages - An array of Uint8Arrays that represent the
- * messages.
+ * @param {Array} messages - Array of duplets of the form
+ * [string, Uint8Array] where the string can take the  values "RAW" or "HASH" and
+ * the Uint8Array is the message value.
 
  * @param {string} api_id - The API id for the signature suite.
  * @returns {Uint8Array} - The signature.
  */
 export async function BlindSign(SK, PK, commitment_with_proof, header, messages,
   api_id) {
-  /* Refactored without signer blind:
-
-  Deserialization: essentially the same
-  */
   // Deserialization:
   // 1. L = length(messages)
   const L = messages.length;
@@ -326,36 +380,43 @@ export async function BlindSign(SK, PK, commitment_with_proof, header, messages,
   // 1. generators = BBS.create_generators(L + 1, api_id)
   // 2. blind_generators = BBS.create_generators(M + 1, "BLIND_" || api_id)
   const gens = await prepareGenerators(L + 1, api_id);
-  console.log(`BlindSign M = ${M}`);
+  // console.log(`BlindSign M = ${M}`);
   const blindGens = await prepareGenerators(M + 1, 'BLIND_' + api_id);
   // 3.  commit = deserialize_and_validate_commit(commitment_with_proof, blind_generators, api_id)
   // 4.  if commit is INVALID, return INVALID
-  const commit = await deserialize_and_validate_commit(commitment_with_proof, blindGens, api_id);
+  const commitment = await deserialize_and_validate_commit(commitment_with_proof, blindGens, api_id);
   // 5.  (msg_1, ..., msg_L) = BBS.messages_to_scalars(messages, api_id)
   const message_scalars = await messages_to_scalars(messages, api_id);
   // 6.  res = B_calculate(generators, commit, messages)
   // 7.  if res is INVALID, return INVALID
   // 8.  (B) = res
-  const B = await B_calculate(gens, commit, message_scalars);
-  // 9.  blind_sig = FinalizeBlindSign(SK, PK, B, generators, blind_generators, header, api_id)
-  const blind_sig = await FinalizeBlindSign(SK, PK, B, gens.generators, blindGens.generators,
-    header, api_id);
+  const B = await B_calculate(PK, gens, blindGens, commitment, message_scalars, header, api_id);
+  // 9.  blind_sig = FinalizeBlindSign(SK, PK, B, api_id)
+  const blind_sig = await FinalizeBlindSign(SK, B, api_id);
   // 10. if blind_sig is INVALID, return INVALID
   // 11. return blind_sig
   return blind_sig;
 }
 
-function B_calculate(gens, commitment, message_scalars) {
+export async function B_calculate(PK, generators, blind_generators, commitment,
+  message_scalars, header, api_id) {
   // Deserialization:
   // 1. L = length(messages)
   const L = message_scalars.length;
-  // 2. if length(generators) != L + 1, return INVALID
-  if(gens.generators.length != L + 1) {
-    throw new TypeError('wrong number of generators');
-  }
-  // 3. (Q_1, H_1, ..., H_L) = generators
-  const [Q_1, ...H] = gens.generators;
-  // 4. (msg_1, ..., msg_L) = messages
+  // 2. M = length(blind_generators) - 1
+  const M = blind_generators.generators.length - 1;
+  // 3. if L <= 0 or M <=0, return INVALID **TO STRICT?**
+  // **TODO** implement above check once we resolve issue.
+  // 5. (Q_1, H_1, ..., H_L) = generators
+  const [Q_1, ...H] = generators.generators;
+  // 6. (Q_2, J_1, ..., J_M) = blind_generators
+  const [Q_2, ...J] = blind_generators.generators;
+
+  // Procedure:
+  // 1. domain = calculate_domain(PK, Q_1, (H_1, ..., H_L, Q_2, J_1, ..., J_M), header, api_id)
+  const domain = await calculate_domain(PK, Q_1, [...H, Q_2, ...J], header, api_id);
+
+
   // Procedure:
   // 1. B = P1 + H_1 * msg_1 + ... + H_L * msg_L + commitment
   // We'll bring in Q_1 * domain in FinalizeBlindSign
@@ -363,38 +424,28 @@ function B_calculate(gens, commitment, message_scalars) {
   // **OLD** 5. B = P1 + Q_1 * domain + H_1 * msg_1 + ... + H_L * msg_L + commit
   // **OLD** let B = gens.P1;
   // **OLD** B = B.add(Q_1.multiply(domain));
-  let B = gens.P1;
+  let B = generators.P1;
+  B = B.add(Q_1.multiply(domain));
   for(let i = 0; i < message_scalars.length; i++) {
     B = B.add(H[i].multiply(message_scalars[i]));
   }
   B = B.add(commitment);
   // 2. if B is Identity_G1, return INVALID
-  if(B.equals(bls.G1.ProjectivePoint.ZERO)) {
+  if(B.equals(bls.G1.Point.ZERO)) {
     new Error('B equals Identity_G1, Invalid!');
   }
   // 3. return B
+  if(GEN_TRACE_OBJECT) {
+    traceInfo.BCalculate = {
+      B: bytesToHex(B.toBytes(true)),
+      domain: numberToHex(domain, SCALAR_LENGTH),
+    };
+  }
   return B;
 }
 
-export async function FinalizeBlindSign(SK, PK, B, generators, blind_generators, header, api_id) {
-  // Deserialization:
-  // 1. L = length(generators) - 1
-  const L = generators.length - 1;
-  // 2. M = length(blind_generators) - 1 **MY FIX**
-  const M = blind_generators.length - 1;
-  // 3. if L <= 0 or M <=0, return INVALID **TO STRICT?**
-  // **TODO** implement above check once we resolve issue.
-  // 4. (Q_1, H_1, ..., H_L) = generators
-  const [Q_1, ...H] = generators;
-  // 5. (Q_2, J_1, ..., J_M) = blind_generators **MY FIX**
-  const [Q_2, ...J] = blind_generators;
-
-  // Procedure:
-  // 1. domain = calculate_domain(PK, Q_1, (H_1, ..., H_L, Q_2, J_1, ..., J_M), header, api_id)
-  const domain = await calculate_domain(PK, Q_1, [...H, Q_2, ...J], header, api_id);
-  // **UPDATE B**
-  B = B.add(Q_1.multiply(domain));
-  // 2. e_octs = serialize((SK, B)) **MY UPDATE**
+export async function FinalizeBlindSign(SK, B, api_id) {
+  // TODO step 1 check
   const valArray = [
     {type: 'Scalar', value: SK},
     {type: 'GPoint', value: B}
@@ -412,11 +463,8 @@ export async function FinalizeBlindSign(SK, PK, B, generators, blind_generators,
   if(GEN_TRACE_INFO) {
     const info = {
       info: 'from FinalizeBlindSign',
-      L,
-      M,
-      domain: numberToHex(domain, SCALAR_LENGTH),
-      B: bytesToHex(B.toRawBytes(true)),
-      A: bytesToHex(A.toRawBytes(true)),
+      B: bytesToHex(B.toBytes(true)),
+      A: bytesToHex(A.toBytes(true)),
       e: numberToHex(e, SCALAR_LENGTH),
       sig: bytesToHex(sig)
     };
@@ -454,21 +502,23 @@ export function calcM(commitment_with_proof) {
  * @param {Uint8Array} PK - Public key as a compressed G2 point raw bytes.
  * @param {Uint8Array} signature - A previously computed signature.
  * @param {Uint8Array} header - Header used when signature was created.
- * @param {Array} messages - Array of byte arrays (Uint8Array) of signer
- * messages.
- * @param {Array} committed_messages - Array of byte arrays (Uint8Array) of
- * prover committed messages.
+ * @param {Array} messages - Array of duplets of the form
+ * [string, Uint8Array] where the string can take the  values "RAW" or "HASH" and
+ * the Uint8Array is the message value.
+ * @param {Array} blind_messages - Array of duplets of the form
+ * [string, Uint8Array] where the string can take the  values "RAW" or "HASH" and
+ * the Uint8Array is the message value.
  * @param {bigint} secret_prover_blind - For committed messages or 0n if not
  * used.
  * @param {string} api_id - The API id for the signature suite.
  * @returns {boolean} - True or False depending on whether the signature
  *  is valid.
  */
-export async function BlindVerify(PK, signature, header, messages, committed_messages,
+export async function BlindVerify(PK, signature, header, messages, blind_messages,
   secret_prover_blind, api_id) {
   const L = messages.length;
-  const M = committed_messages.length;
-  const [allScalars, combinedGens] = await prepare_parameters(messages, committed_messages,
+  const M = blind_messages.length;
+  const [allScalars, combinedGens] = await prepare_parameters(messages, blind_messages,
     L + 1, M + 1, secret_prover_blind, api_id);
   const res = await verify(PK, signature, header, allScalars, combinedGens, api_id);
   if(GEN_TRACE_INFO) {
@@ -489,60 +539,240 @@ export async function BlindVerify(PK, signature, header, messages, committed_mes
  * @param {Uint8Array} signature - A previously computed signature.
  * @param {Uint8Array} header - Header used when signature was created.
  * @param {Uint8Array} ph - Presentation header, used during proof creation.
- * @param {Array} messages - A vector of octet strings (Uint8Array). If not
- * supplied, it defaults to the empty array. These should be all the messages
- * the signer used in the signature.
- * @param {Array} committed_messages - A vector of octet strings (Uint8Array).
- * If not supplied, it defaults to the empty array. These should be all the
- * messages the prover put in the commitment.
- * @param {Array} disclosed_indexes - Vector of unsigned integers in ascending
- * order. Indexes of disclosed messages that originated with the signer. If not
- * supplied, it defaults to an empty array.
- * @param {Array} disclosed_commitment_indexes - Vector of unsigned integers
- * in ascending order. Indexes of disclosed committed messages. If not supplied,
- * it defaults to an empty array.
+ * @param {Array} messages - Array of duplets of the form
+ * [string, Uint8Array] where the string can take the  values "RAW" or "HASH" and
+ * the Uint8Array is the message value.
+ * @param {Array} blind_messages - Array of duplets of the form
+ * [string, Uint8Array] where the string can take the  values "RAW" or "HASH" and
+ * the Uint8Array is the message value.
+ * @param {Array} message_disclosures - Vector of strings in "HIDE", "DISCLOSE", "COMMIT"
+ * must be the same length as the messages array.
+ * @param {Array} blind_message_disclosures - Vector of strings in "HIDE", "DISCLOSE", "COMMIT"
+ * must be the same length as the blind_messages array.
  * @param {bigint} secret_prover_blind - A scalar value. If not used it should
  * set to 0n.
  * @param {string} api_id - The API id for the signature suite.
  * @param {Function} rand_scalars - A function for generating cryptographically
  *  secure random or pseudo random scalars.
- * @returns {Array} proof - An octet string or will throw an exception.
+ * @returns {Array} - [proof, add_zkp_info] where proof is an octet string
+ * (Uint8Array) and add_zkp_info is an object of the form
+ * {committed_message_scalars, commitment_rands}: the scalars (bigint) of the
+ * messages used in committed disclosure and the random scalars (bigint) used to
+ * create the respective commitments. add_zkp_info is for use in external ZKPs
+ * and must not be sent to the verifier. Throws an exception if invalid.
  */
+
 export async function BlindProofGen(PK, signature, header, ph, messages,
-  committed_messages, disclosed_indexes, disclosed_commitment_indexes,
+  blind_messages, message_disclosures, blind_message_disclosures,
   secret_prover_blind, api_id,
   rand_scalars = calculate_random_scalars) {
-  // 1. L = length(messages)
   const L = messages.length;
-  // 2. M = length(committed_messages)
-  const M = committed_messages.length;
-  // 3. if length(disclosed_indexes) > L, return INVALID
-  if(disclosed_indexes.length > L) {
+  const M = blind_messages.length;
+  let message_indexes = [];
+  let blind_message_indexes = [];
+  const com_message_indexes = [];
+  const com_blind_message_indexes = [];
+  for(let i = 0; i < L; i++) { // signer messages
+    if(message_disclosures[i] == 'DISCLOSE') {
+      message_indexes.push(i);
+    }
+    if(message_disclosures[i] == 'COMMIT') {
+      com_message_indexes.push(i);
+    }
+  }
+  for(let i = 0; i < M; i++) { // prover (blind) messages
+    if(blind_message_disclosures[i] == 'DISCLOSE') {
+      blind_message_indexes.push(i);
+    }
+    if(blind_message_disclosures[i] == 'COMMIT') {
+      com_blind_message_indexes.push(i);
+    }
+  }
+  if(message_indexes.length > L) {
     throw TypeError('BlindProofGen: to many disclosed indexes');
   }
   // 4. for i in disclosed_indexes, if i < 0 or i >= L, return INVALID
-  for(const index of disclosed_indexes) {
+  for(const index of message_indexes) {
     if(index < 0 || index >= L) {
       throw TypeError('BlindProofGen: disclosed index out of bounds');
     }
   }
   // 5. if length(disclosed_commitment_indexes) > M, return INVALID
-  if(disclosed_commitment_indexes.length > M) {
+  if(blind_message_indexes.length > M) {
     throw TypeError('BlindProofGen: to many disclosed commitment indexes');
   }
   // 6. for j in disclosed_commitment_indexes, if i < 0 or i >= L, return INVALID
-  for(const index of disclosed_commitment_indexes) {
+  for(const index of blind_message_indexes) {
     if(index < 0 || index >= M) {
       throw TypeError('BlindProofGen: disclosed commitment index out of bounds');
     }
   }
-  const [message_scalars, combinedGens] = await prepare_parameters(messages, committed_messages,
+  const [message_scalars, combinedGens] = await prepare_parameters(messages, blind_messages,
     L + 1, M + 1, secret_prover_blind, api_id);
-  const combined_disclosed_idxs = get_combined_idxs(L, disclosed_indexes,
-    disclosed_commitment_indexes);
-  const proof = await proofGen(PK, signature, header, ph, message_scalars,
-    combined_disclosed_idxs, combinedGens, api_id, rand_scalars);
-  return proof;
+  const combined_disclosed_idxs = get_combined_idxs(L, message_indexes,
+    blind_message_indexes);
+  const combined_commit_idxs = get_combined_idxs(L, com_message_indexes,
+    com_blind_message_indexes);
+  // CoreProofGen(PK, signature, generators, header, ph, messages, disclosed_indexes, commitment_indexes, api_id)
+  const [proof, add_zkp_info] = await CoreProofGen(PK, signature, combinedGens, header, ph, message_scalars,
+    combined_disclosed_idxs, combined_commit_idxs, api_id, rand_scalars);
+  return [proof, add_zkp_info];
+}
+
+/**
+ * CoreProofGen: Generates an unlinkable, selective disclosure proof based on a
+ * signature and message set, and related information.
+ *
+ * @async
+ * @param {Uint8Array} PK - Public key as a compressed G2 point raw bytes.
+ * @param {Uint8Array} signature - A previously computed signature.
+ * @param {object} gens - Containing an array of group G1 generators created by
+ * the {@link prepareGenerators} function and the point P1.
+ * @param {Uint8Array} header - Header used when signature was created.
+ * @param {Uint8Array} ph - Presentation header, used during proof creation.
+ * @param {Array} messages - Array of scalars (bigint) derived from actual
+ *  messages. Computed by {@link messages_to_scalars}.
+ * @param {Array} disclosed_indexes - Array of sorted (non-repeating) zero
+ * based indices of the messages to be disclosed.
+ * @param {Array} commitment_indexes - vector of non-negative integers in
+ * ascending order. Indexes of committed messages. If not supplied, it  defaults
+ * to the empty array.
+ * @param {string} api_id - The API id for the signature suite.
+ * @param {Function} rand_scalars - A function for generating cryptographically
+ *  secure random or pseudo random scalars.
+ * @returns {Uint8Array} - The proof as an byte array.
+ */
+async function CoreProofGen(PK, signature, gens, header, ph, messages,
+  disclosed_indexes, commitment_indexes, api_id,
+  rand_scalars = calculate_random_scalars
+) {
+  //  Y_0 and Y_1, fixed points of G1 computed as
+  // (Y_0, Y_1) = BBS.create_generators(2, "COM_DIS_" || api_id)
+  const comGens = await prepareGenerators(2, 'COM_DIS_' + api_id);
+  const [Y_0, Y_1] = comGens.generators;
+  /* TODO: indexes checks as below:
+5. if commitment_indexes is not a strictly ascending list of integers
+    in 0..L - 1, return INVALID
+6. if disclosed_indexes is not a strictly ascending list of integers
+    in 0..L - 1, return INVALID
+7. if disclosed_indexes and commitment_indexes are not disjoint,
+    return INVALID
+  */
+  const L = messages.length;
+  const R = disclosed_indexes.length;
+  const N = commitment_indexes.length;
+  const U = L - R;
+  //   13. undisclosed_indexes = (0, 1, ..., L - 1) \ disclosed_indexes
+  // 14. (j1, ..., jU) = undisclosed_indexes
+  const allIndexes = [];
+  for(let i = 0; i < L; i++) {
+    allIndexes[i] = i;
+  }
+  const tempSet = new Set(allIndexes);
+  for(const dis of disclosed_indexes) {
+    tempSet.delete(dis);
+  }
+  const undisclosedIndexes = Array.from(tempSet); // these are the j_k
+
+  const {A, e} = octets_to_sig(signature); // Get curve point and scalars
+  // check that we have enough generators for the messages
+  if(messages.length > gens.generators.length + 1) {
+    throw new TypeError('Sign: not enough generators! string');
+  }
+  //   1.  init_random_scalars = BBS.calculate_random_scalars(5+U)
+  // 2.  (r1, r2, e~, r1~, r3~, m~_j1, ..., m~_jU) = init_random_scalars
+  const allRandScalars = await rand_scalars(5 + U + 2*N);
+  const randScalars = allRandScalars.slice(0, 5 + U);
+  const reducedGens = {P1: gens.P1, generators: gens.generators.slice(0, L + 1)};
+  const init_res = await ProofInit(PK, [A, e], reducedGens,
+    randScalars, header, messages, undisclosedIndexes, api_id);
+  // Calculate the commitments and initiate the correctness proof
+  const comRandScalars = allRandScalars.slice(5 + U, 5 + U + 2 * N);
+  const comDis = []; // commitments for committed disclosure
+  const comDisProofs = [];
+  for(let i = 0; i < N; i++) {
+  // 7.      idx = commitment_indexes[i]
+    const idx = commitment_indexes[i];
+    // 8.      C_i = Y_0 * s_i + Y_1 * messages[idx]
+    const C_i = Y_0.multiply(comRandScalars[i]).add(Y_1.multiply(messages[idx]));
+    comDis.push(C_i);
+    // 9.      let k be the integer such that j_k == idx
+    const k = undisclosedIndexes.indexOf(idx);
+    const mTildeK = randScalars[5 + k];
+    // 10. C~_i = Y_0 * s~_i + Y_1 * m~_k
+    const sTilde_i = comRandScalars[N + i];
+    const Ctilde_i = Y_0.multiply(sTilde_i).add(Y_1.multiply(mTildeK));
+    comDisProofs.push(Ctilde_i);
+  }
+  // 11. commitment_init_res = {commitments: (C_1, ..., C_N),
+  //                            commitments_proofs: (C~_1, ...,C~_N),
+  //                            commitment_indexes: commitment_indexes}
+  const commitment_init_res = {commitments: comDis,
+    commitments_proofs: comDisProofs, commitment_indexes};
+
+  const disclosed_messages = messages.filter((msg, i) =>
+    disclosed_indexes.includes(i)
+  );
+  // 15. undisclosed_messages = (messages[j1], ..., messages[jU])
+  const undisclosed_messages = messages.filter((msg, i) =>
+    undisclosedIndexes.includes(i));
+  // 12. challenge = ProofChallengeCalculate(init_res, commitment_init_res,
+  //                 disclosed_messages, disclosed_indexes, ph, api_id)
+  // 13. if challenge is INVALID, return INVALID
+  const challenge = await ProofChallengeCalculate(init_res, commitment_init_res,
+    disclosed_messages, disclosed_indexes, ph, api_id);
+  // 14. bbs_proof = BBS.ProofFinalize(init_res, challenge, e, init_random_scalars, undisclosed_messages)
+  const bbs_proof = await ProofFinalize(init_res, challenge, e, randScalars, messages,
+    undisclosedIndexes, PK);
+  // Finalize the commitment correctness proof
+  // 15. for i in (1, 2, ..., N): s^_i =  s~_i + challenge * s_i
+  const sHats = [];
+  for(let i = 0; i < N; i++) {
+    const s_i = comRandScalars[i];
+    const sTilde_i = comRandScalars[N + i];
+    const sHat_i = bls.fields.Fr.add(sTilde_i, bls.fields.Fr.mul(s_i, challenge));
+    sHats.push(sHat_i);
+  }
+  // 16. commitments_proof = ((C_1, ..., C_N), (s^_1, ..., s^_N))
+  const commitments_proof = {commitments: comDis, commitments_proof_scalars: sHats};
+  const proof = proof_to_octets(bbs_proof, N, commitments_proof);
+  // 18. add_zkp_info = {committed_message_scalars:(messages[commitment_indexes[1]], ...,
+  //                         messages[commitment_indexes[N]]), commitment_rands: (s_1, ..., s_N)}
+  const add_zkp_info = {
+    committed_message_scalars: messages.filter((msg, i) =>
+      commitment_indexes.includes(i),
+    ),
+    commitment_rands: comRandScalars.slice(0, N),
+  };
+  // 19. return [proof, add_zkp_info]
+  if(GEN_TRACE_OBJECT) {
+    const [Abar, Bbar, D, T1, T2, domain] = init_res;
+    const [r1, r2, eTilde, r1Tilde, r3Tilde, ...mTildeU] = randScalars;
+    traceInfo.CoreProofGen = {
+      count_random_scalars: allRandScalars.length,
+      randomScalars: {
+        r1: numberToHex(r1, SCALAR_LENGTH),
+        r2: numberToHex(r2, SCALAR_LENGTH),
+        e_Tilde: numberToHex(eTilde, SCALAR_LENGTH),
+        r1_Tilde: numberToHex(r1Tilde, SCALAR_LENGTH),
+        r3_Tilde: numberToHex(r3Tilde, SCALAR_LENGTH),
+        m_tilde_scalars: mTildeU.map(mT => numberToHex(mT, SCALAR_LENGTH)),
+        s_i: comRandScalars.slice(0, N).map(s => numberToHex(s, SCALAR_LENGTH)),
+        s_tilde_i: comRandScalars.slice(N, 2 * N).map(sT => numberToHex(sT, SCALAR_LENGTH)),
+      },
+      A: bytesToHex(A.toBytes(true)),
+      Abar: bytesToHex(Abar.toBytes(true)),
+      Bbar: bytesToHex(Bbar.toBytes(true)),
+      D: bytesToHex(D.toBytes(true)),
+      T1: bytesToHex(T1.toBytes(true)),
+      T2: bytesToHex(T2.toBytes(true)),
+      C_i: comDis.map(c => bytesToHex(c.toBytes(true))),
+      C_tilde_i: comDisProofs.map(cT => bytesToHex(cT.toBytes(true))),
+      domain: numberToHex(domain, SCALAR_LENGTH),
+      challenge: numberToHex(challenge, SCALAR_LENGTH),
+    };
+  }
+  return [proof, add_zkp_info];
 }
 
 export function get_combined_idxs(L, disclosed_indexes, disclosed_commitment_indexes) {
@@ -556,58 +786,330 @@ export function get_combined_idxs(L, disclosed_indexes, disclosed_commitment_ind
   return combined_idxs;
 }
 
+export function proof_to_octets(bbs_proof_octs, commitments_count,
+  commitments_proof) {
+  // console.log(`bbs_proof_length: ${bbs_proof_len}`);
+  let octs = concat(i2osp(bbs_proof_octs.length, 8), bbs_proof_octs);
+  const c_array = [];
+  for(let i = 0; i < commitments_count; i++) {
+    c_array.push({type: 'GPoint', value: commitments_proof.commitments[i]});
+  }
+  for(let i = 0; i < commitments_count; i++) {
+    c_array.push({type: 'Scalar', value: commitments_proof.commitments_proof_scalars[i]});
+  }
+  octs = concat(octs, serialize(c_array));
+  return octs;
+}
+
+async function ProofChallengeCalculate(init_res, commitment_init_res, disclosed_messages, disclosed_indexes,
+  ph, api_id
+) {
+  const dst = new TextEncoder().encode(api_id + 'H2S_');
+  const [Abar, Bbar, D, T1, T2, domain] = init_res;
+  //1. c_arr = (R, i1, msg_i1, i2, msg_i2, ..., iR, msg_iR, Abar, Bbar, D, T1, T2, domain)
+  //2. c_octs = BBS.serialize(c_arr)
+  const c_array = [
+    {type: 'NonNegInt', value: disclosed_indexes.length}, // R
+  ];
+  for(let i = 0; i < disclosed_indexes.length; i++) { // i_j, msg_j
+    c_array.push({type: 'NonNegInt', value: disclosed_indexes[i]});
+    c_array.push({type: 'Scalar', value: disclosed_messages[i]});
+  }
+  c_array.push({type: 'GPoint', value: Abar});
+  c_array.push({type: 'GPoint', value: Bbar});
+  c_array.push({type: 'GPoint', value: D});
+  c_array.push({type: 'GPoint', value: T1});
+  c_array.push({type: 'GPoint', value: T2});
+  c_array.push({type: 'Scalar', value: domain});
+  let c_octs = serialize(c_array);
+  // commitment_arr = (N, ci_1, C_1, C~_1, ..., ci_N, C_N, C~_N)
+  const N = commitment_init_res.commitments.length;
+
+  const commitment_indexes = commitment_init_res.commitment_indexes;
+  const commitments = commitment_init_res.commitments;
+  const commitment_proofs = commitment_init_res.commitments_proofs;
+  const commitment_arr = [];
+  commitment_arr.push({type: 'NonNegInt', value: N});
+  for(let i = 0; i < N; i++) { // i_j, msg_j
+    commitment_arr.push({type: 'NonNegInt', value: commitment_indexes[i]});
+    commitment_arr.push({type: 'GPoint', value: commitments[i]});
+    commitment_arr.push({type: 'GPoint', value: commitment_proofs[i]});
+  }
+  c_octs = concat(c_octs, serialize(commitment_arr));
+  c_octs = concat(c_octs, i2osp(ph.length, 8));
+  c_octs = concat(c_octs, ph);
+  const c = await hash_to_scalar(c_octs, dst, api_id);
+  return c;
+}
+
 /**
  *
  * @param {Uint8Array} PK - Public key as a compressed G2 point raw bytes.
  * @param {Uint8Array} proof - A previously computed proof.
  * @param {Uint8Array} header - Header used when signature was created.
  * @param {Uint8Array} ph - Presentation header, used during proof creation.
- * @param {number} L - Total number of signer messages.
- * @param {Array} disclosed_messages - Array of byte arrays (Uint8Array) of
- * disclosed signer messages.
- * @param {Array} disclosed_committed_messages - Array of byte arrays
- * (Uint8Array) of disclosed prover committed messages.
- * @param {Array} disclosed_indexes - Indexes of disclosed signer messages.
- * @param {Array} disclosed_committed_indexes - Indexes of disclosed prover
- * messages.
- * @param {string} api_id - The API identifier.
+ * @param {number} issuer_known_messages_no - Total number of signer messages.
+ * @param {Array} disclosed_messages - Array of duplets of the form
+ * [string, Uint8Array] where the string can take the  values "RAW" or "HASH" and
+ * the Uint8Array is the message value,  where
+ * disclosed signer messages are followed by disclosed prover messages.
+ * @param {Object} message_disclosures - a map between message indexes and one of the
+ * DISCLOSE, HIDE or COMMIT values.
+ * @param {string} api_id - The API id for the signature suite.
  */
-export async function BlindProofVerify(PK, proof, header, ph, L,
-  disclosed_messages, disclosed_committed_messages, disclosed_indexes,
-  disclosed_committed_indexes, api_id) {
-  // proof: (Abar, Bbar, D, e^, r1^, r3^, (m^_j1, ..., m^_jU), challenge)
-  //     Deserialization:
-  // 1. proof_len_floor = 3 * octet_point_length + 4 * octet_scalar_length
+export async function BlindProofVerify(PK, proof, header, ph, issuer_known_messages_no,
+  disclosed_messages, message_disclosures, api_id) {
+  const bbs_proof_len = Number(os2ip(proof.slice(0, 8))); // need regular JS number for next calcs
+  // This proof length floor assumes at least empty blind messages so room for prover blind...???
   const proofLenFloor = 3 * POINT_LENGTH + 4 * SCALAR_LENGTH;
-  // 2. if length(proof) < proof_len_floor, return INVALID
+  // console.log(`BBS proof length: ${bbs_proof_len}, proof length:  ${proof.length}, length_floor:  ${proofLenFloor}`);
   if(proof.length < proofLenFloor) {
     if(GEN_TRACE_INFO) {
       console.log('from BlindProofVerify: proof is too short.');
     }
     return false;
   }
-  // 3. U = floor((length(proof) - proof_len_floor) / octet_scalar_length)
-  const U = Math.floor((proof.length - proofLenFloor) / SCALAR_LENGTH);
-  // 4. total_no_messages = length(disclosed_indexes) + length(disclosed_committed_indexes) + U
-  const totalNumMessages = disclosed_indexes.length +
-    disclosed_committed_indexes.length + U - 1;
-  // 5. M = total_no_messages - L
-  const M = totalNumMessages - L;
-  const [combined_scalars, combinedGens] = await prepare_parameters(disclosed_messages,
-    disclosed_committed_messages, L + 1, M + 1, null, api_id);
-  const combined_idxs = get_combined_idxs(L, disclosed_indexes, disclosed_committed_indexes);
-  const result = await proofVerify(PK, proof, header, ph, combined_scalars, combined_idxs, combinedGens, api_id);
-
-  if(GEN_TRACE_INFO) {
-    const info = {
-      info: 'from BlindBBS BlindProofVerify',
-      proofLength: proof.length,
-      U, totalNumMessages, L, M
-    };
-    console.log(JSON.stringify(info, null, 2));
+  const undisclosed_msgs_no = Math.floor((bbs_proof_len - proofLenFloor) / SCALAR_LENGTH);
+  // console.log(`undisclosed_msgs_no  = ${undisclosed_msgs_no}`);
+  // 3. proof_msgs_no = undisclosed_msgs_no + length(disclosed_messages)
+  const proof_msgs_no = undisclosed_msgs_no + disclosed_messages.length;
+  // console.log(`proof_msgs_no = ${proof_msgs_no}`);
+  // 4. if proof_msgs_no == 0, return INVALID
+  if(proof_msgs_no === 0) {
+    return false;
   }
+  // 5. total_msgs_no = proof_msgs_no - 1
+  const total_msgs_no = proof_msgs_no - 1;
+  // console.log(`total_msgs_no = ${total_msgs_no}`);
+  // 6. if issuer_known_messages_no > total_msgs_no, return INVALID
+  if(issuer_known_messages_no > total_msgs_no) {
+    return false;
+  }
+  // 7. if length(message_disclosures) != total_msgs_no, return INVALID
+  if(message_disclosures.length != total_msgs_no) {
+    console.log('Bad size of message_disclosures')
+    return false;
+  }
+  const disclosed_indexes = [];
+  const commitment_indexes = [];
+  for(let i = 0; i < total_msgs_no; i++) {
+    if(message_disclosures[i] == 'DISCLOSE') {
+      disclosed_indexes.push(i);
+    }
+    if(message_disclosures[i] == 'COMMIT') {
+      commitment_indexes.push(i);
+    }
+  }
+  // console.log('disclosed_indexes:');
+  // console.log(disclosed_indexes);
+  // console.log('commitment_indexes:');
+  // console.log(commitment_indexes);
+  // 12. if length(disclosed_indexes) != length(disclosed_messages), return INVALID
+  if(disclosed_indexes.length != disclosed_messages.length) {
+    console.log('Issue with length of disclosed_indexes versus disclosed_messages');
+    return false;
+  }
+  const proof_disclosed_indexes = disclosed_indexes.map(value => {
+    if(value < issuer_known_messages_no) {
+      return value;
+    } else {
+      return value + 1;
+    }
+  });
+  const proof_commitment_indexes = commitment_indexes.map(value => {
+    if(value < issuer_known_messages_no) {
+      return value;
+    } else {
+      return value + 1;
+    }
+  });
+  // console.log(proof_disclosed_indexes);
+  const gens = await prepareGenerators(issuer_known_messages_no + 1, api_id);
+  const blindGens = await prepareGenerators(total_msgs_no - issuer_known_messages_no + 1, 'BLIND_' + api_id);
+  const message_scalars = await messages_to_scalars(disclosed_messages, api_id);
+  const combinedGens = {
+    P1: gens.P1,
+    generators: [...gens.generators, ...blindGens.generators]
+  };
+  // console.log('Calling CoreProofVerify');
+  const result = await CoreProofVerify(PK, proof, combinedGens, header, ph,
+    message_scalars, proof_disclosed_indexes, proof_commitment_indexes, api_id);
   return result;
 }
+
+async function CoreProofVerify(PK, proof, generators, header, ph,
+  disclosed_messages, disclosed_indexes, commitment_indexes, api_id) {
+  const comGens = await prepareGenerators(2, 'COM_DIS_' + api_id);
+  const [Y_0, Y_1] = comGens.generators;
+  const W = octets_to_pubkey(PK);
+  const proof_res = octets_to_proof(proof, commitment_indexes.length);
+  const [bbs_proof_res, commitments_proof_res] = proof_res;
+  // console.log('bbs_proof_res:');
+  // console.log(bbs_proof_res);
+  // console.log('commitments_proof_res:');
+  // console.log(commitments_proof_res);
+  // Note my bbs_proof_res = {Abar,  Bbar, D, eHat,  r1Hat, r3Hat, mHatU, c}
+  // Note my commitments_proof_res = {commitments, s_vect}
+  // 6.  (Abar, Bbar, D, e^, r1^, r3^, hats, cp) = bbs_proof_res
+  const {Abar, Bbar, D, eHat, r1Hat,  r3Hat, mHatU:hats, c:cp} = bbs_proof_res;
+  // console.log(hats);
+  const commitments = commitments_proof_res.commitments;
+  const commitments_proof = commitments_proof_res.s_vect;
+  const N = commitments.length;
+  const U = hats.length;
+  const R = disclosed_indexes.length;
+  const L = R + U; // all messages including secret prover blind
+  // Recall that undisclosed includes secret prover blind which in the total list comes after issuer messages.
+  // console.log(`N = ${N}, U = ${U}, R = ${R}, Recovered L  = ${L}`);
+  // console.log('disclosed_indexes');
+  // console.log(disclosed_indexes);
+  // console.log('commitment_indexes:');
+  // console.log(commitment_indexes);
+  const allIndexes = [];
+  for(let i = 0; i < L; i++) {
+    allIndexes[i] = i;
+  }
+  const tempSet = new Set(allIndexes);
+  for(const dis of disclosed_indexes) {
+    tempSet.delete(dis);
+  }
+  const undisclosed_indexes = Array.from(tempSet); // Contains all undisclosed indexes
+  // console.log('undisclosed_indexes:');
+  // console.log(undisclosed_indexes);
+  // 19. (j1, ..., jU) = undisclosed_indexes
+  // 20. (m^_j1, ..., m^_jU) = hats
+  // 21. (C_1, ... C_N) = commitments
+  // 22. (s^_1, ..., s^_N) = commitments_proof
+
+  //   Procedure:
+  // 1.  init_res = BBS.ProofVerifyInit(PK, bbs_proof_res, generators, header, disclosed_messages, disclosed_indexes, api_id)
+  // async function ProofVerifyInit(PK, proof_result, gens, header,  disclosed_messages, disclosed_indexes, api_id)
+  const init_res = await ProofVerifyInit(PK, bbs_proof_res, generators, header, disclosed_messages, disclosed_indexes, api_id);
+  // console.log(init_res);
+  // 2.  if init_res is INVALID, return INVALID
+  // 3.  for i in (1, 2, ..., N):
+  const CHats = [];
+  for(let i = 0; i < N; i++) {
+    // 4.      idx = commitment_indexes[i]
+    const idx = commitment_indexes[i];
+    // 5.      let k be the integer such that j_k == idx
+    const k = undisclosed_indexes.indexOf(idx);
+    // console.log(`idx =  ${idx}, k = ${k}`);
+    // 6.      C^_i = Y_0 * s^_i + Y_1 * m^_k - C_i * cp
+    const sHat_i = commitments_proof[i];
+    const mHat_k = hats[k];
+    let CHat_i = Y_0.multiply(sHat_i).add(Y_1.multiply(mHat_k));
+    CHat_i = CHat_i.subtract(commitments[i].multiply(cp));
+    CHats.push(CHat_i);
+  }
+  // console.log('CHats:');
+  // console.log(CHats);
+  // 7.  commitment_init_res = {commitments: (C_1, ..., C_N), commitments_proofs: (C^_1, ...,C^_N), commitment_indexes: commitment_indexes}
+  const commitment_init_res = {commitments, commitments_proofs:CHats, commitment_indexes};
+  // 8.  challenge = ProofChallengeCalculate(init_res, commitment_init_res, disclosed_messages, disclosed_indexes, ph, api_id)
+  const challenge = await ProofChallengeCalculate(init_res, commitment_init_res, disclosed_messages, disclosed_indexes,
+    ph, api_id);
+  // console.log(`challenge = ${challenge}, cp = ${cp}`);
+  // 9.  if challenge is INVALID, return INVALID
+  // 10. if cp != challenge, return INVALID
+  if(cp != challenge) {
+    return false;
+  }
+  // 11. if e(Abar, W) * e(Bbar, -BP2) != Identity_GT, return INVALID
+  // 12. return VALID
+  // 5. if e(Abar, W) * e(Bbar, -BP2) != Identity_GT, return INVALID
+  // 6. return VALID
+  // Compute item in G2
+  const negP2 = bls.G2.Point.BASE.negate();
+  // Compute items in GT, i.e., Fp12
+  const ptGT1 = bls.pairing(Abar, W);
+  const ptGT2 = bls.pairing(Bbar, negP2);
+  let result = bls.fields.Fp12.mul(ptGT1, ptGT2);
+  result = bls.fields.Fp12.finalExponentiate(result); // See noble BLS12-381
+  const verified = bls.fields.Fp12.eql(result, bls.fields.Fp12.ONE);
+  // console.log(`Verified = ${verified}`);
+  return verified;
+}
+
+export function octets_to_proof(proof_octets, commitment_count) {
+  // console.log('proof_octets in  hex:');
+  // console.log(bytesToHex(proof_octets));
+  const INT_OCTET_LENGTH = 8;
+  //   Procedure:
+  // 1.  sidx = 0
+  let sidx = 0;
+  // 2.  eidx = int_octet_length - 1
+  let eidx = INT_OCTET_LENGTH; // Using JavaScript slice which doesn't include end
+  // 3.  if length(proof_octets) < eidx, return INVALID
+  if(proof_octets.length < eidx) {
+    console.log('Something is wrong with proof_octets');
+    return null;
+  }
+  // 4.  bbs_proof_len = OS2IP(proof_octets[sidx, ..., eidx])
+  const bbs_proof_len = Number(os2ip(proof_octets.slice(sidx, eidx)));
+  // 5.  sidx = eidx + 1
+  sidx = eidx;
+  // 6.  eidx = sidx + bbs_proof_len
+  eidx = sidx + bbs_proof_len;
+  // 7.  if length(proof_octets) < eidx, return INVALID
+  if(proof_octets.length < eidx) {
+    console.log("problem with proof_octets and bbs_proof_len");
+    return null;
+  }
+  // 8.  bbs_proof_octs = proof_octets[sidx, ..., eidx]
+  const bbs_proof_octs = proof_octets.slice(sidx, eidx);
+  // console.log(`bbs_proof starting index: ${sidx}, ending:  ${eidx} `);
+  // console.log(`length bbs_proof_octs:  ${bbs_proof_octs.length}`);
+  // console.log('bbs_proof_octs in hex:');
+  // console.log(bytesToHex(bbs_proof_octs));
+
+  // 9.  bbs_proof = BBS.octets_to_proof(bbs_proof_octs)
+  const bbs_proof = bbs_octets_to_proof(bbs_proof_octs);
+  // console.log('bbs_proof:');
+  // console.log(bbs_proof);
+  // 10. if bbs_proof is INVALID, return INVALID
+
+  // Deserialize commitments_proof
+  const N = commitment_count;
+  // console.log(`commitment_count = ${commitment_count}`);
+  // console.log(`eidx: ${eidx}, proof length: ${proof_octets.length}`);
+  let len_floor = eidx + N*(POINT_LENGTH + INT_OCTET_LENGTH);
+  if(proof_octets.length < len_floor) {
+    console.log('Issue with proof_octets length and num commitments');
+    return null;
+  }
+
+  const Cs = [];
+  for(let i = 0; i < N; i++) {
+    // 18.     sidx = eidx + 1
+    sidx = eidx;
+    eidx = sidx + POINT_LENGTH;
+    const C_i = bls.G1.Point.fromBytes(proof_octets.slice(sidx, eidx));
+    // 21.     if C_i is INVALID or Identity_G1, return INVALID
+    // 22.     if subgroup_check_G1(C_i) returns INVALID, return INVALID
+    Cs.push(C_i);
+  }
+  // console.log('C vector:');
+  // console.log(Cs);
+
+  const s_vect  = [];
+  for(let i = 0; i < N; i++) {
+    sidx = eidx;
+    eidx = sidx + SCALAR_LENGTH;
+    const s_i = os2ip(proof_octets.slice(sidx, eidx));
+    // 27.     if s_i = 0 or if s_i >= r, return INVALID
+    s_vect.push(s_i);
+  }
+  // console.log('s_vect:');
+  // console.log(s_vect);
+  // 28. commitments_proof = ((C_1, ..., C_N), (s_1, ..., s_N))
+  const commitments_proof = {commitments: Cs, s_vect};
+  // 29. if length(proof_octets) not equal to eidx, return INVALID
+
+  // 30. return (bbs_proof, commitments_proof)
+  return [bbs_proof, commitments_proof];
+}
+
 
 /**
  *
@@ -624,9 +1126,7 @@ export async function BlindProofVerify(PK, proof, header, ph, L,
  */
 export async function prepare_parameters(messages, committed_messages,
   generators_number, blind_generators_number, secret_prover_blind, api_id) {
-  // 1. message_scalars = BBS.messages_to_scalars(messages, api_id)
   const message_scalars = await messages_to_scalars(messages, api_id);
-  // 2. committed_message_scalars = ()
   let committed_message_scalars = [];
   // 3. if secret_prover_blind != NONE;
   //       committed_message_scalars.append(secret_prover_blind)

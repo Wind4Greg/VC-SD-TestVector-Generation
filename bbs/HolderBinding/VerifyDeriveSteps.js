@@ -12,8 +12,8 @@ import { mkdir, readFile, writeFile } from 'fs/promises'
 import { createLabelMapFunction, labelReplacementCanonicalizeJsonLd } from '@digitalbazaar/di-sd-primitives'
 import jsonld from 'jsonld'
 import { localLoader } from '../../lib/documentLoader.js'
-import { sha256 } from '@noble/hashes/sha256'
-import { bytesToHex, concatBytes } from '@noble/hashes/utils'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex, concatBytes, utf8ToBytes } from '@noble/hashes/utils.js'
 import { klona } from 'klona'
 import { base58btc } from 'multiformats/bases/base58'
 import { base64url } from 'multiformats/bases/base64'
@@ -46,7 +46,7 @@ delete proofConfig.proofValue
 proofConfig['@context'] = document['@context']
 delete document.proof // **IMPORTANT** from now on we work with the document without proof!!!!!!!
 const proofCanon = await jsonld.canonize(proofConfig)
-const proofHash = sha256(proofCanon) // @noble/hash will convert string to bytes via UTF-8
+const proofHash = sha256(utf8ToBytes(proofCanon))
 
 // console.log(`proofHash: ${bytesToHex(proofHash)}`);
 // **Parse Derived Proof Value BBS** [bbsProof, compressLabelMap, adjMandatoryIndexes, adjSelectiveIndexes, lengthBBSMessages]
@@ -93,7 +93,7 @@ nquads.forEach(function (value, index) {
     nonMandatory.push(value)
   }
 })
-const mandatoryHash = sha256(mandatory.join(''))
+const mandatoryHash = sha256(utf8ToBytes(mandatory.join('')))
 
 // Get public key
 console.log(proof.verificationMethod.split('did:key:'))

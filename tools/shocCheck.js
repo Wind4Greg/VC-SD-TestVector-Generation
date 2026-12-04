@@ -19,8 +19,8 @@
 */
 import { createHmac } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { sha256 } from '@noble/hashes/sha256'
-import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
 import { createHmac as createHmacAnyHash } from '../lib/hashes.js'
 import { repoPath } from '../lib/paths.js'
 import { serializeProofValue } from '../lib/proofValue.js'

@@ -19,7 +19,7 @@ import { createVerifyData } from '../lib/sdCommon.js';
 import { readFile } from "fs/promises";
 import jsonld from "jsonld";
 import { localLoader } from "../lib/documentLoader.js";
-import { bytesToHex, concatBytes } from "@noble/hashes/utils";
+import { bytesToHex, concatBytes } from "@noble/hashes/utils.js";
 import { base64url } from "multiformats/bases/base64";
 
 jsonld.documentLoader = localLoader; // Local loader for JSON-LD

@@ -12,7 +12,7 @@
     for SHA-256, 24-48 bytes for SHA-384). The spec currently says 16-32
     bytes for every hash; see SPEC_ISSUES.md #5.
 */
-import { hmac } from '@noble/hashes/hmac'
+import { hmac } from '@noble/hashes/hmac.js'
 import { getHash } from '../lib/hashes.js'
 
 /**

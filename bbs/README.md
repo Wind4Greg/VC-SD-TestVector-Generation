@@ -13,6 +13,8 @@ Run everything with `npm run gen:bbs`. Each feature has its own folder, and its 
 | [Pseudonym/](Pseudonym/) | pseudonym, hidden PID | `license` | same as HolderBinding |
 | [PseudonymHB/](PseudonymHB/) | pseudonym with holder binding | `license` | same as HolderBinding |
 
+**The three optional features are paused.** Their scripts still call the Blind BBS and Pseudonym operations from the drafts before `draft-irtf-cfrg-bbs-blind-signatures-05` and `draft-irtf-cfrg-bbs-per-verifier-linkability-05` (for example `commit` and `NymCommit`), and [lib/](lib/) now implements the -05 drafts. `gen:all`, `gen:bbs` and `npm test` skip them and say why. They will be rewritten once the feature structure proposed in [w3c/vc-di-bbs#207](https://github.com/w3c/vc-di-bbs/issues/207) is settled ([ISSUE_207_COMMENT.md](ISSUE_207_COMMENT.md)). Until then, their committed outputs under `output/` are stale and no longer checked.
+
 Outputs go to `output/<feature>/<example>/`. For the features, `CreateCommitment.js` produces the holder's commitment (`commitmentInfo.json`), which the issuer then blind signs. The `Pseudonym` and `PseudonymHB` derive steps also write `nymSecret.json`.
 
 Inputs (in [../input/](../input/)):
@@ -22,11 +24,11 @@ Inputs (in [../input/](../input/)):
 * **Holder binding:** `holderSecret.json`.
 * **Pseudonyms:** `proverNym.json`, `signerNymEntropy.json` and `verifierInfo.json`.
 
-The BBS primitives (signing, proofs, blind signatures and pseudonyms) are in [lib/](lib/). `testScalars.js` writes sample random scalars to `bbs/temp/` (git-ignored).
+The BBS primitives (signing, proofs, blind signatures and pseudonyms) are in [lib/](lib/), copied from [grotto-bbs-signatures](https://github.com/Wind4Greg/grotto-bbs-signatures) (local checkout `BBSLibrary`) commit `ba3e46b`: BBS core -15, Blind BBS -05 and Pseudonyms -05, on noble v2. `testScalars.js` writes sample random scalars to `bbs/temp/` (git-ignored).
 
 ## Determinism
 
-The baseline outputs are deterministic, because the baseline derived proof uses seeded pseudo-random scalars. The holder binding and pseudonym features use fresh randomness, for the commitments and the proofs, so their outputs change on every run. Use `npm test` to check that the committed ones verify.
+The baseline outputs are deterministic, because the baseline derived proof uses seeded pseudo-random scalars. The holder binding and pseudonym features use fresh randomness, for the commitments and the proofs, so their outputs change on every run (while they are paused, they are not regenerated).
 
 ## Proof value formats
 

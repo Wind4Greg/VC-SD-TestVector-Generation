@@ -10,10 +10,10 @@ import {
   createHmac, createHmacIdLabelMapFunction, canonicalizeAndGroup
 } from '@digitalbazaar/di-sd-primitives'
 import jsonld from 'jsonld'
-import { sha256 } from '@noble/hashes/sha256'
-import { p256 } from '@noble/curves/p256'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { p256 } from '@noble/curves/nist.js'
 import { localLoader } from '../lib/documentLoader.js'
-import { bytesToHex, concatBytes } from '@noble/hashes/utils'
+import { bytesToHex, concatBytes, utf8ToBytes } from '@noble/hashes/utils.js'
 import { base58btc } from 'multiformats/bases/base58'
 import { base64url } from 'multiformats/bases/base64'
 
@@ -69,10 +69,10 @@ async function verifyExample (baseDir) {
   proofConfig['@context'] = document['@context']
   delete proofConfig.proofValue // Don't forget to remove this
   const proofCanon = await jsonld.canonize(proofConfig)
-  const proofHash = sha256(proofCanon)
+  const proofHash = sha256(utf8ToBytes(proofCanon))
   console.log(`proofHash: ${bytesToHex(proofHash)}`)
   const mandatoryCanon = [...mandatoryMatch.values()].join('')
-  const mandatoryHash = sha256(mandatoryCanon)
+  const mandatoryHash = sha256(utf8ToBytes(mandatoryCanon))
   console.log(`mandatory hash: ${bytesToHex(mandatoryHash)}`)
   const signData = concatBytes(proofHash, proofPublicKey, mandatoryHash)
   // Get issuer public key
@@ -81,13 +81,13 @@ async function verifyExample (baseDir) {
   let pbk = base58btc.decode(encodedPbk)
   pbk = pbk.slice(2, pbk.length) // First two bytes are multi-format indicator
   console.log(`Public Key hex: ${bytesToHex(pbk)}, Length: ${pbk.length}`)
-  let verificationResult = p256.verify(baseSignature, sha256(signData), pbk)
+  let verificationResult = p256.verify(baseSignature, sha256(signData), pbk, { prehash: false, lowS: false })
   console.log(`baseSignature verified: ${verificationResult}`)
   // Check each non-mandatory nquad signature
   const nonMandatory = [...mandatoryNonMatch.values()]
   let baseVerified = verificationResult
   nonMandatory.forEach((value, index) => {
-    verificationResult = p256.verify(signatures[index], sha256(value), proofPublicKey.slice(2))
+    verificationResult = p256.verify(signatures[index], sha256(utf8ToBytes(value)), proofPublicKey.slice(2), { prehash: false, lowS: false })
     console.log(`Signature ${index} verified: ${verificationResult}`)
     baseVerified &&= verificationResult
   })

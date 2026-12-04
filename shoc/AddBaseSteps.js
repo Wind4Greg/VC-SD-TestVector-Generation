@@ -28,7 +28,7 @@ import { hashingSD, proofConfigCanon, transformSD } from '../lib/sdCommon.js';
 import { mkdir, readFile, writeFile } from "fs/promises";
 import jsonld from "jsonld";
 import { localLoader } from "../lib/documentLoader.js";
-import { bytesToHex, concatBytes, hexToBytes } from "@noble/hashes/utils";
+import { bytesToHex, concatBytes, hexToBytes } from "@noble/hashes/utils.js";
 import { klona } from "klona";
 
 // For serialization of JavaScript Map via JSON

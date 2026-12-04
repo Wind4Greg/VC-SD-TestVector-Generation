@@ -2,11 +2,11 @@
 
 /*global TextEncoder, console*/
 /* eslint-disable max-len */
-import {bls12_381 as bls} from '@noble/curves/bls12-381';
-import {expand_message_xmd} from '@noble/curves/abstract/hash-to-curve';
+import {bls12_381 as bls} from '@noble/curves/bls12-381.js';
+import {expand_message_xmd} from '@noble/curves/abstract/hash-to-curve.js';
 import {randomBytes} from './randomBytes.js';
-import {sha256} from '@noble/hashes/sha256';
-import {shake256} from '@noble/hashes/sha3';
+import {sha256} from '@noble/hashes/sha2.js';
+import {shake256} from '@noble/hashes/sha3.js';
 
 // Constants for hash to curve, cipher suite, and API
 const H2C_SUITE_SHAKE = 'BLS12381G1_XOF:SHAKE-256_SSWU_RO_';
@@ -66,8 +66,11 @@ export async function keyGen(key_material, key_info, key_dst = '',
  * @returns {Uint8Array} Containing encoded public key in G2.
  */
 export function publicFromPrivate(privateBytes) {
-  const pointPk = bls.G2.ProjectivePoint.fromPrivateKey(privateBytes);
-  return pointPk.toRawBytes(true);
+  // console.log("dumping G2 base:");
+  // console.log(bls.G2.Point.BASE.toHex());
+  const pointPk = bls.G2.Point.BASE.multiply(os2ip(privateBytes));
+  return pointPk.toBytes(true);
+
 }
 
 /**
@@ -88,9 +91,9 @@ export async function sign(SK, PK, header, messages, gen, api_id) {
   if(typeof SK !== 'bigint') { // if byte array convert to BigInt
     SK = os2ip(SK);
   }
-  // check that we have enough generators for the messages
-  if(messages.length > gen.generators.length + 1) {
-    throw new TypeError('Sign: not enough generators! string');
+  // check that we have enough generators for the messages (L + 1 needed)
+  if(messages.length + 1 > gen.generators.length) {
+    throw new TypeError('sign: not enough generators');
   }
   const L = messages.length;
   const dst = new TextEncoder().encode(api_id + 'H2S_');
@@ -123,8 +126,8 @@ export async function sign(SK, PK, header, messages, gen, api_id) {
     const info = {
       info: 'from BBS sign',
       domain: numberToHex(domain, SCALAR_LENGTH),
-      B: bytesToHex(B.toRawBytes(true)),
-      A: bytesToHex(A.toRawBytes(true)),
+      B: bytesToHex(B.toBytes(true)),
+      A: bytesToHex(A.toBytes(true)),
       e: numberToHex(e, SCALAR_LENGTH),
       msg_scalars: messages.map(m => numberToHex(m, SCALAR_LENGTH))
     };
@@ -150,11 +153,19 @@ export async function sign(SK, PK, header, messages, gen, api_id) {
  */
 export async function verify(PK, signature, header, messages, gens,
   api_id) {
-  const {A, e} = octets_to_sig(signature); // Get curve point and scalars
-  // W = octets_to_pubkey(PK)
-  const W = bls.G2.ProjectivePoint.fromHex(PK);
+  // Deserialization: an invalid signature or public key is INVALID
+  let A; let e; let W;
+  try {
+    ({A, e} = octets_to_sig(signature)); // Get curve point and scalars
+    W = octets_to_pubkey(PK);
+  } catch{
+    return false;
+  }
   // dom_array = (PK, L, Q_1, Q_2, H_1, ..., H_L, ciphersuite_id, header)
   const L = messages.length;
+  if(L + 1 > gens.generators.length) {
+    throw new TypeError('verify: not enough generators');
+  }
   const [Q1, ...H] = gens.generators.slice(0, L + 1);
   const domain = await calculate_domain(PK, Q1, H, header, api_id);
   // B = P1 + Q_1 * domain + H_1 * msg_1 + ... + H_L * msg_L
@@ -168,8 +179,8 @@ export async function verify(PK, signature, header, messages, gens,
   //  if e(A, W + P2 * e) * e(B, -P2) != Identity_GT,
   // return INVALID otherwise return VALID
   // Compute items in G2
-  const temp1G2 = W.add(bls.G2.ProjectivePoint.BASE.multiply(e));
-  const temp2G2 = bls.G2.ProjectivePoint.BASE.negate();
+  const temp1G2 = W.add(bls.G2.Point.BASE.multiply(e));
+  const temp2G2 = bls.G2.Point.BASE.negate();
   // Compute items in GT, i.e., Fp12
   const ptGT1 = bls.pairing(A, temp1G2);
   const ptGT2 = bls.pairing(B, temp2G2);
@@ -180,12 +191,12 @@ export async function verify(PK, signature, header, messages, gens,
       info: 'from BBS verify',
       domain: numberToHex(domain, SCALAR_LENGTH),
       L,
-      B: bytesToHex(B.toRawBytes(true)),
-      A: bytesToHex(A.toRawBytes(true)),
+      B: bytesToHex(B.toBytes(true)),
+      A: bytesToHex(A.toBytes(true)),
       e: numberToHex(e, SCALAR_LENGTH),
       msg_scalars: messages.map(m => numberToHex(m, SCALAR_LENGTH)),
-      H: H.map(Hi => bytesToHex(Hi.toRawBytes(true))),
-      Q1: bytesToHex(Q1.toRawBytes(true))
+      H: H.map(Hi => bytesToHex(Hi.toBytes(true))),
+      Q1: bytesToHex(Q1.toBytes(true))
     };
     console.log(JSON.stringify(info, null, 2));
   }
@@ -210,14 +221,29 @@ export async function verify(PK, signature, header, messages, gens,
  * @param {string} api_id - The API id for the signature suite.
  * @param {Function} rand_scalars - A function for generating cryptographically
  *  secure random or pseudo random scalars.
+ * @param {boolean} verify_signature - Verify the signature before creating
+ *  the proof (default true). The prover MUST verify a signature when it is
+ *  received, and verifying before every proof is RECOMMENDED. Only pass false
+ *  if the signature was verified on receipt and kept in trusted storage.
  * @returns {Uint8Array} - The proof as an byte array.
  */
 export async function proofGen(PK, signature, header, ph, messages,
   disclosed_indexes, gens, api_id,
-  rand_scalars = calculate_random_scalars
+  rand_scalars = calculate_random_scalars, verify_signature = true
 ) {
-  // TODO: check indexes for correctness, i.e., bounds and such...
   const L = messages.length;
+  // check that we have enough generators for the messages (L + 1 needed)
+  if(L + 1 > gens.generators.length) {
+    throw new TypeError('proofGen: not enough generators');
+  }
+  if(!validIndexes(disclosed_indexes, L)) {
+    throw new TypeError('proofGen: disclosed_indexes must be integers in ' +
+      'ascending order, without repeats, from 0 to L - 1');
+  }
+  if(verify_signature && !await verify(PK, signature, header, messages, gens,
+    api_id)) {
+    throw new TypeError('proofGen: invalid signature');
+  }
   const R = disclosed_indexes.length;
   const U = L - R;
   const allIndexes = [];
@@ -230,10 +256,6 @@ export async function proofGen(PK, signature, header, ph, messages,
   }
   const undisclosedIndexes = Array.from(tempSet);
   const {A, e} = octets_to_sig(signature); // Get curve point and scalars
-  // check that we have enough generators for the messages
-  if(messages.length > gens.generators.length + 1) {
-    throw new TypeError('Sign: not enough generators! string');
-  }
   const randScalars = await rand_scalars(5 + U);
   const reducedGens = {P1: gens.P1, generators: gens.generators.slice(0, L + 1)};
   const init_res = await ProofInit(PK, [A, e], reducedGens,
@@ -285,8 +307,8 @@ export async function ProofInit(PK, signature, gens, randScalars, header,
   }
   if(GEN_TRACE_INFO) {
     // do paring check here too...
-    const W = bls.G2.ProjectivePoint.fromHex(PK);
-    const negP2 = bls.G2.ProjectivePoint.BASE.negate();
+    const W = bls.G2.Point.fromBytes(PK);
+    const negP2 = bls.G2.Point.BASE.negate();
     const ptGT1 = bls.pairing(Abar, W);
     const ptGT2 = bls.pairing(Bbar, negP2);
     let result = bls.fields.Fp12.mul(ptGT1, ptGT2);
@@ -299,21 +321,21 @@ export async function ProofInit(PK, signature, gens, randScalars, header,
       randomScalars: {
         r1: numberToHex(r1, SCALAR_LENGTH),
         r2: numberToHex(r2, SCALAR_LENGTH),
-        eTilde: numberToHex(eTilde, SCALAR_LENGTH),
-        r1Tilde: numberToHex(r1Tilde, SCALAR_LENGTH),
-        r3Tilde: numberToHex(r3Tilde, SCALAR_LENGTH),
+        e_Tilde: numberToHex(eTilde, SCALAR_LENGTH),
+        r1_Tilde: numberToHex(r1Tilde, SCALAR_LENGTH),
+        r3_Tilde: numberToHex(r3Tilde, SCALAR_LENGTH),
         m_tilde_scalars: mTildeU.map(mT => numberToHex(mT, SCALAR_LENGTH))
       },
-      A: bytesToHex(A.toRawBytes(true)),
-      Abar: bytesToHex(Abar.toRawBytes(true)),
-      B: bytesToHex(B.toRawBytes(true)),
-      Bbar: bytesToHex(Bbar.toRawBytes(true)),
-      D: bytesToHex(D.toRawBytes(true)),
-      T1: bytesToHex(T1.toRawBytes(true)),
-      T2: bytesToHex(T2.toRawBytes(true)),
+      A: bytesToHex(A.toBytes(true)),
+      Abar: bytesToHex(Abar.toBytes(true)),
+      B: bytesToHex(B.toBytes(true)),
+      Bbar: bytesToHex(Bbar.toBytes(true)),
+      D: bytesToHex(D.toBytes(true)),
+      T1: bytesToHex(T1.toBytes(true)),
+      T2: bytesToHex(T2.toBytes(true)),
       domain: numberToHex(domain, SCALAR_LENGTH),
       undisclosed_indexes,
-      Hundisclosed: undisclosed_indexes.map(u => bytesToHex(H[u].toRawBytes(true))),
+      Hundisclosed: undisclosed_indexes.map(u => bytesToHex(H[u].toBytes(true))),
       msg_scalars: messages.map(m => numberToHex(m, SCALAR_LENGTH))
     };
     console.log(JSON.stringify(info, null, 2));
@@ -344,8 +366,8 @@ export function ProofFinalize(init_res, challenge, e, randScalars, messages,
   const [Abar, Bbar, D] = init_res;
   if(GEN_TRACE_INFO) {
     // Check if values are consistent, i.e., via the pairing check from verify
-    const W = bls.G2.ProjectivePoint.fromHex(PK);
-    const negP2 = bls.G2.ProjectivePoint.BASE.negate();
+    const W = bls.G2.Point.fromBytes(PK);
+    const negP2 = bls.G2.Point.BASE.negate();
     const ptGT1 = bls.pairing(Abar, W);
     const ptGT2 = bls.pairing(Bbar, negP2);
     let result = bls.fields.Fp12.mul(ptGT1, ptGT2);
@@ -397,19 +419,24 @@ export async function proofVerify(PK, proof, header, ph, disclosed_messages,
   // 4. R = length(disclosed_indexes)
   const R = disclosed_indexes.length;
   const L = U + R;
-  // Check and prepare generators
+  // Disclosed indexes must be ascending and in range 0 to L - 1
+  if(!validIndexes(disclosed_indexes, L)) {
+    return false;
+  }
+  // Check and prepare generators. L comes from the proof length, so an
+  // oversized proof is INVALID rather than an error.
   if(gens.generators.length < L + 1) {
-    throw new TypeError(`Sign: not enough generators! L =  ${L}, U = ${U}, R = ${R} Length  =  ${gens.generators.length}`);
+    return false;
   }
   // Setup reduced sized generators
   const reducedGens = {P1: gens.P1, generators: gens.generators.slice(0, L + 1)};
   // (Abar, Bbar, D, e^, r1^, r3^, commitments, c) = proof
   // (m^_j1, ...., m^_jU) = commitments
-  let proof_result;
+  let proof_result; let W;
   try {
     proof_result = octets_to_proof(proof);
+    W = octets_to_pubkey(PK);
   } catch{
-    console.log('Problem with octets_to_proof');
     return false;
   }
   let {Abar, Bbar, D, c} = proof_result;
@@ -430,12 +457,11 @@ export async function proofVerify(PK, proof, header, ph, disclosed_messages,
     // console.log('c is not equal to cv');
     return false;
   }
-  const W = bls.G2.ProjectivePoint.fromHex(PK);
   // 5. if e(Abar, W) * e(Bbar, -BP2) != Identity_GT, return INVALID
   // 6. return VALID
   //if e(Abar, W) * e(Bbar, -P2) != Identity_GT, return INVALID
   // Compute item in G2
-  const negP2 = bls.G2.ProjectivePoint.BASE.negate();
+  const negP2 = bls.G2.Point.BASE.negate();
   // Compute items in GT, i.e., Fp12
   const ptGT1 = bls.pairing(Abar, W);
   const ptGT2 = bls.pairing(Bbar, negP2);
@@ -482,15 +508,15 @@ export async function ProofVerifyInit(PK, proof_result, gens, header,
     const info = {
       info: 'from ProofVerifyInit',
       R, U, L,
-      Abar: bytesToHex(Abar.toRawBytes(true)),
-      Bbar: bytesToHex(Bbar.toRawBytes(true)),
-      D: bytesToHex(D.toRawBytes(true)),
-      T1: bytesToHex(T1.toRawBytes(true)),
-      T2: bytesToHex(T2.toRawBytes(true)),
+      Abar: bytesToHex(Abar.toBytes(true)),
+      Bbar: bytesToHex(Bbar.toBytes(true)),
+      D: bytesToHex(D.toBytes(true)),
+      T1: bytesToHex(T1.toBytes(true)),
+      T2: bytesToHex(T2.toBytes(true)),
       domain: numberToHex(domain, SCALAR_LENGTH),
       challengeProof: numberToHex(c, SCALAR_LENGTH),
       undisclosed_indexes: undisclosed,
-      Hundisclosed: undisclosed.map(u => bytesToHex(H[u].toRawBytes(true))),
+      Hundisclosed: undisclosed.map(u => bytesToHex(H[u].toBytes(true))),
       disclose_messages: disclosed_messages.map(m =>
         numberToHex(m, SCALAR_LENGTH))
     };
@@ -532,51 +558,47 @@ export function octets_to_proof(octets) {
   }
   const U = (octets.length - min_length) / SCALAR_LENGTH;
   let index = 0;
-  const Abar_oct = octets.slice(0, POINT_LENGTH);
-  const Abar = bls.G1.ProjectivePoint.fromHex(Abar_oct);
-  index += POINT_LENGTH;
-  const Bbar_oct = octets.slice(index, index + POINT_LENGTH);
-  const Bbar = bls.G1.ProjectivePoint.fromHex(Bbar_oct);
-  index += POINT_LENGTH;
-  const D_oct = octets.slice(index, index + POINT_LENGTH);
-  const D = bls.G1.ProjectivePoint.fromHex(D_oct);
-  index += POINT_LENGTH;
+  // Points: decoded with the subgroup check, and must not be the identity
+  const [Abar, Bbar, D] = [0, 1, 2].map(i => octets_to_G1_point(
+    octets.slice(i * POINT_LENGTH, (i + 1) * POINT_LENGTH),
+    'octets_to_proof'));
+  index += 3 * POINT_LENGTH;
   const eHat = os2ip(octets.slice(index, index + SCALAR_LENGTH));
-  if(eHat < 0n || eHat >= rPrimeOrder) {
-    throw new TypeError('octets_to_sig: bad eHat value');
+  if(eHat === 0n || eHat >= rPrimeOrder) {
+    throw new TypeError('octets_to_proof: bad eHat value');
   }
   index += SCALAR_LENGTH;
   const r1Hat = os2ip(octets.slice(index, index + SCALAR_LENGTH));
-  if(r1Hat < 0n || r1Hat >= rPrimeOrder) {
-    throw new TypeError('octets_to_sig: bad r1Hat value');
+  if(r1Hat === 0n || r1Hat >= rPrimeOrder) {
+    throw new TypeError('octets_to_proof: bad r1Hat value');
   }
   index += SCALAR_LENGTH;
   const r3Hat = os2ip(octets.slice(index, index + SCALAR_LENGTH));
-  if(r3Hat < 0n || r3Hat >= rPrimeOrder) {
-    throw new TypeError('octets_to_sig: bad r3Hat value');
+  if(r3Hat === 0n || r3Hat >= rPrimeOrder) {
+    throw new TypeError('octets_to_proof: bad r3Hat value');
   }
   index += SCALAR_LENGTH;
   const mHatU = [];
   for(let j = 0; j < U; j++) {
     const mHatj = os2ip(octets.slice(index, index + SCALAR_LENGTH));
-    if(mHatj < 0n || mHatj >= rPrimeOrder) {
-      throw new TypeError('octets_to_sig: bad mHatj value');
+    if(mHatj === 0n || mHatj >= rPrimeOrder) {
+      throw new TypeError('octets_to_proof: bad mHatj value');
     }
     mHatU.push(mHatj);
     index += SCALAR_LENGTH;
   }
   const c = os2ip(octets.slice(index, index + SCALAR_LENGTH));
-  if(c < 0n || c >= rPrimeOrder) {
-    throw new TypeError('octets_to_sig: bad c value');
+  if(c === 0n || c >= rPrimeOrder) {
+    throw new TypeError('octets_to_proof: bad c value');
   }
   return {Abar, Bbar, D, eHat, r1Hat, r3Hat, mHatU, c};
 }
 
 // proof_to_octets(Abar, Bbar, D, eHat, r1Hat, r3Hat, mHatU, c);
 function proof_to_octets(Abar, Bbar, D, eHat, r1Hat, r3Hat, mHatU, c) {
-  let octets = Abar.toRawBytes(true);
-  octets = concat(octets, Bbar.toRawBytes(true));
-  octets = concat(octets, D.toRawBytes(true));
+  let octets = Abar.toBytes(true);
+  octets = concat(octets, Bbar.toBytes(true));
+  octets = concat(octets, D.toBytes(true));
   octets = concat(octets, numberToBytesBE(eHat, SCALAR_LENGTH));
   octets = concat(octets, numberToBytesBE(r1Hat, SCALAR_LENGTH));
   octets = concat(octets, numberToBytesBE(r3Hat, SCALAR_LENGTH));
@@ -588,7 +610,7 @@ function proof_to_octets(Abar, Bbar, D, eHat, r1Hat, r3Hat, mHatU, c) {
 }
 
 export function signature_to_octets(A, e) {
-  let octets = A.toRawBytes(true);
+  let octets = A.toBytes(true);
   octets = concat(octets, numberToBytesBE(e, SCALAR_LENGTH));
   return octets;
 }
@@ -614,8 +636,8 @@ export async function calculate_domain(PK, Q_1, H_Points, header, api_id) {
       domain: numberToHex(domain, SCALAR_LENGTH),
       PK: bytesToHex(PK),
       L,
-      Q_1: bytesToHex(Q_1.toRawBytes(true)),
-      H: H_Points.map(Hi => bytesToHex(Hi.toRawBytes(true))),
+      Q_1: bytesToHex(Q_1.toBytes(true)),
+      H: H_Points.map(Hi => bytesToHex(Hi.toBytes(true))),
       header: bytesToHex(header),
       api_id
     };
@@ -627,7 +649,7 @@ export async function calculate_domain(PK, Q_1, H_Points, header, api_id) {
 // (Abar, Bbar, D, T1, T2, R, i1, ..., iR, msg_i1, ..., msg_iR, domain) Ver-5
 // (R, i1, msg_i1, ..., iR, msg_iR, Abar, Bbar, D, T1, T2, domain) Version-6
 
-async function calculate_challenge(Abar, Bbar, D, T1, T2, i_array, msg_array,
+export async function calculate_challenge(Abar, Bbar, D, T1, T2, i_array, msg_array,
   domain, ph, api_id
 ) {
   const dst = new TextEncoder().encode(api_id + 'H2S_');
@@ -655,7 +677,7 @@ async function calculate_challenge(Abar, Bbar, D, T1, T2, i_array, msg_array,
 }
 
 /*
-    The input element arraywill contain elements of the form
+    The input element array will contain elements of the form
     {type: 'an elemType', value: thingy}
     elemTypes = ['PublicKey', 'NonNegInt', 'GPoint', 'Scalar',
     'PlainOctets', 'CipherID', 'ASCII'];
@@ -671,7 +693,7 @@ export function serialize(elem_array) {
         octets = concat(octets, i2osp(element.value, 8));
         break;
       case 'GPoint':
-        octets = concat(octets, element.value.toRawBytes(true));
+        octets = concat(octets, element.value.toBytes(true));
         break;
       case 'Scalar':
         octets = concat(octets, numberToBytesBE(element.value, SCALAR_LENGTH));
@@ -817,6 +839,18 @@ export async function prepareGenerators(count, api_id) {
     });
   }
   gen.P1 = candidate;
+  if(GEN_TRACE_INFO) {
+    const [Q1, ...H] = gen.generators;
+    const info = {
+      info: 'from prepareGenerators',
+      count,
+      api_id,
+      P1: bytesToHex(gen.P1.toBytes(true)),
+      Q1: bytesToHex(Q1.toBytes(true)),
+      MsgGenerators: H.map(h => bytesToHex(h.toBytes(true)))
+    };
+    console.log(JSON.stringify(info, null, 2));
+  }
   return gen;
 }
 
@@ -877,20 +911,70 @@ export function octets_to_sig(sig_octets) {
   if(sig_octets.length !== 80) {
     throw new TypeError('octets_to_sig: bad signature length');
   }
-  const A_oct = sig_octets.slice(0, 48);
-  const A = bls.G1.ProjectivePoint.fromHex(A_oct);
+  const A = octets_to_G1_point(sig_octets.slice(0, 48), 'octets_to_sig');
   const e = os2ip(sig_octets.slice(48, 80));
-  if(e < 0n || e >= rPrimeOrder) {
+  if(e === 0n || e >= rPrimeOrder) {
     throw new TypeError('octets_to_sig: bad e value');
   }
   return {A, e};
+}
+
+/**
+ * Decodes and validates a public key (octets_to_pubkey): a point of the G2
+ * subgroup that is not the identity. Throws a TypeError if PK is invalid.
+ *
+ * @param {Uint8Array} PK - Public key as a compressed G2 point raw bytes.
+ * @returns {object} - The public key as a G2 point.
+ */
+export function octets_to_pubkey(PK) {
+  let W;
+  try {
+    W = bls.G2.Point.fromBytes(PK); // includes the subgroup check
+  } catch(err) {
+    throw new TypeError('octets_to_pubkey: bad public key: ' + err.message);
+  }
+  if(W.is0()) {
+    throw new TypeError('octets_to_pubkey: public key is the identity');
+  }
+  return W;
+}
+
+// Decodes a G1 point that is in the subgroup and not the identity, as
+// required for signature and proof points. Throws a TypeError otherwise.
+function octets_to_G1_point(octets, caller) {
+  let P;
+  try {
+    P = bls.G1.Point.fromBytes(octets); // includes the subgroup check
+  } catch(err) {
+    throw new TypeError(`${caller}: bad point: ${err.message}`);
+  }
+  if(P.is0()) {
+    throw new TypeError(`${caller}: point is the identity`);
+  }
+  return P;
+}
+
+// True if indexes is an array of integers in strictly ascending order, each
+// from 0 to L - 1.
+function validIndexes(indexes, L) {
+  if(!Array.isArray(indexes)) {
+    return false;
+  }
+  for(let i = 0; i < indexes.length; i++) {
+    const idx = indexes[i];
+    if(!Number.isInteger(idx) || idx < 0 || idx > L - 1 ||
+      (i > 0 && idx <= indexes[i - 1])) {
+      return false;
+    }
+  }
+  return true;
 }
 
 // Some necessary utilities some borrowed others hacked
 
 // Integer to Octet Stream borrowed from inside bls12-381 modified to
 // handle larger length values
-function i2osp(value, length) {
+export function i2osp(value, length) {
   // This check fails if length is 4 or greater since the integer raps
   // around in the browser
   // See https://www.w3schools.com/js/js_bitwise.asp caveat on 32 bit integers

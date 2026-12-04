@@ -42,7 +42,7 @@ Each step script can also be run on its own from any directory, for example `nod
 
 The SIC, SHoC and BBS baseline outputs are deterministic: regenerating them gives byte-identical files. SHoC gets there by using fixed salt seeds from [input/SaltSeed.json](input/SaltSeed.json) and [input/SaltSeed384.json](input/SaltSeed384.json), where the spec calls for a fresh random seed in every real proof.
 
-The BBS holder binding and pseudonym outputs (the commitments and the proofs) change on every run, because those algorithms call for fresh randomness. For those, `npm test` is the check that matters.
+The BBS holder binding and pseudonym outputs (the commitments and the proofs) change on every run, because those algorithms call for fresh randomness. Those three pipelines are currently paused, pending a rewrite for the current Blind BBS and Pseudonym drafts; `gen:all` and `npm test` skip them (see [bbs/README.md](bbs/README.md)).
 
 ## Repository layout
 
@@ -107,8 +107,8 @@ Issues found in the specifications while producing the test vectors are recorded
 
 ## Libraries used
 
-* [@noble/hashes](https://github.com/paulmillr/noble-hashes): hashes and HMAC.
-* [@noble/curves](https://github.com/paulmillr/noble-curves): ECDSA and BLS12-381 curve operations.
+* [@noble/hashes](https://github.com/paulmillr/noble-hashes) v2: hashes and HMAC.
+* [@noble/curves](https://github.com/paulmillr/noble-curves) v2: ECDSA and BLS12-381 curve operations. The P-256 calls pass `lowS: false`, because noble v2 normalizes signatures to low-S by default and the published SIC vectors weren't generated that way.
 * [@noble/post-quantum](https://github.com/paulmillr/noble-post-quantum): ML-DSA, SLH-DSA and Falcon signatures.
 * [jsonld](https://github.com/digitalbazaar/jsonld.js): JSON-LD processing and RDF canonicalization.
 * [@digitalbazaar/di-sd-primitives](https://github.com/digitalbazaar/di-sd-primitives): selective disclosure primitives.

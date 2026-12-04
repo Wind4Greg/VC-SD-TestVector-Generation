@@ -25,7 +25,7 @@ import { mkdir, readFile, writeFile } from "fs/promises";
 import { createDisclosureData } from '../lib/sdCommon.js';
 import jsonld from "jsonld";
 import { localLoader } from "../lib/documentLoader.js";
-import { bytesToHex } from "@noble/hashes/utils";
+import { bytesToHex } from "@noble/hashes/utils.js";
 
 // For serialization of JavaScript Map via JSON
 function replacerMap(key, value) {

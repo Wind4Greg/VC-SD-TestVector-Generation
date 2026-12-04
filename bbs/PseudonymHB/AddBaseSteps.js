@@ -10,8 +10,8 @@ import { createHmac, canonicalizeAndGroup } from '@digitalbazaar/di-sd-primitive
 import { createShuffledIdLabelMapFunction } from '../../lib/labelMaps.js'
 import jsonld from 'jsonld'
 import { localLoader } from '../../lib/documentLoader.js'
-import { sha256 } from '@noble/hashes/sha256'
-import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js'
 import { API_ID_PSEUDONYM_BBS_SHA, prepareGenerators } from '../lib/BBS.js'
 import { BlindSignWithNym } from '../lib/PseudonymBBS.js'
 import { klona } from 'klona'
@@ -101,10 +101,10 @@ await writeFile(baseDir + 'addBaseDocCanon.json', JSON.stringify(documentCanon, 
 await writeFile(baseDir + 'addBaseDocHMACCanon.json', JSON.stringify(stuff.nquads, null, 2))
 
 // **Hashing Step**
-const proofHash = sha256(proofCanon) // @noble/hash will convert string to bytes via UTF-8
+const proofHash = sha256(utf8ToBytes(proofCanon))
 
 // 3.3.17 hashMandatoryNQuads
-const mandatoryHash = sha256([...mandatory.values()].join(''))
+const mandatoryHash = sha256(utf8ToBytes([...mandatory.values()].join('')))
 // Initialize hashData as a deep copy of transformedDocument and add proofHash as
 // "proofHash" and mandatoryHash as "mandatoryHash" to that object.
 const hashData = klona(transformed)

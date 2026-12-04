@@ -15,7 +15,7 @@ import {
 } from '@digitalbazaar/di-sd-primitives'
 import jsonld from 'jsonld'
 import { localLoader } from '../lib/documentLoader.js'
-import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils'
+import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils.js'
 
 jsonld.documentLoader = localLoader // Local loader for JSON-LD
 

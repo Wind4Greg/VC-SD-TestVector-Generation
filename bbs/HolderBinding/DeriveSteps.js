@@ -13,15 +13,15 @@ import { createShuffledIdLabelMapFunction } from '../../lib/labelMaps.js'
 import jsonld from 'jsonld'
 import { klona } from 'klona'
 import { localLoader } from '../../lib/documentLoader.js'
-import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils'
+import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js'
 import { base58btc } from 'multiformats/bases/base58'
-import { sha256 } from '@noble/hashes/sha256'
+import { sha256 } from '@noble/hashes/sha2.js'
 import { base64url } from 'multiformats/bases/base64'
 import {
   API_ID_BLIND_BBS_SHA, seeded_random_scalars as seededRandScalars
 } from '../lib/BBS.js'
 import { BlindProofGen } from '../lib/BlindBBS.js'
-import { bytesToNumberBE } from '@noble/curves/abstract/utils'
+import { bytesToNumberBE } from '@noble/curves/utils.js'
 // For serialization of JavaScript Map via JSON
 function replacerMap (key, value) { // See https://stackoverflow.com/questions/29085197/how-do-you-json-stringify-an-es6-map
   if (value instanceof Map) {
@@ -171,9 +171,9 @@ const proofConfig = klona(proof)
 proofConfig['@context'] = document['@context']
 delete proofConfig.proofValue // Don't forget to remove this
 const proofCanon = await jsonld.canonize(proofConfig)
-const proofHash = sha256(proofCanon)
+const proofHash = sha256(utf8ToBytes(proofCanon))
 const mandatoryCanon = [...mandatoryMatch.values()].join('')
-const mandatoryHash = sha256(mandatoryCanon)
+const mandatoryHash = sha256(utf8ToBytes(mandatoryCanon))
 const bbsHeader = concatBytes(proofHash, mandatoryHash)
 
 // Recreate BBS messages

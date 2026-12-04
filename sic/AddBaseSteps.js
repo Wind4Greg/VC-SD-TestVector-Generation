@@ -11,10 +11,10 @@ import { hashingSD, proofConfigCanon, transformSD} from '../lib/sdCommon.js'
 import { mkdir, readFile, writeFile } from 'fs/promises'
 import jsonld from 'jsonld'
 import { localLoader } from '../lib/documentLoader.js'
-import { sha256 } from '@noble/hashes/sha256'
-import { hmac } from '@noble/hashes/hmac'
-import { bytesToHex, concatBytes, hexToBytes } from '@noble/hashes/utils'
-import { p256 } from '@noble/curves/p256'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { hmac } from '@noble/hashes/hmac.js'
+import { bytesToHex, concatBytes, hexToBytes, utf8ToBytes } from '@noble/hashes/utils.js'
+import { p256 } from '@noble/curves/nist.js'
 import { klona } from 'klona'
 import { base58btc } from 'multiformats/bases/base58'
 import { base64url } from 'multiformats/bases/base64'
@@ -118,7 +118,7 @@ async function generate (example, baseDir) {
       return bnodeIdMap.get(bnode)
     }
     // console.log(`bnode: ${bnode}`)
-    const hmacBytes = hmac(sha256, hmacKey, bnode.split('_:')[1]) // only use the c14nx part
+    const hmacBytes = hmac(sha256, hmacKey, utf8ToBytes(bnode.split('_:')[1])) // only use the c14nx part
     const newId = '_:' + base64url.encode(hmacBytes)
     bnodeIdMap.set(bnode, newId)
     return newId
@@ -156,9 +156,11 @@ async function generate (example, baseDir) {
   // the UTF-8 representation of each N-Quad string in nonMandatory, in order.
   const signatures = []
   nonMandatory.forEach(function (value, key) {
-    const msgHash = sha256(value) // Hash is done outside of the algorithm in noble/curve case.
-    const signature = p256.sign(msgHash, proofsecretKey)
-    signatures.push(signature.toCompactRawBytes())
+    const msgHash = sha256(utf8ToBytes(value)) // Hash is done outside of the algorithm in noble/curve case.
+    // The message is already hashed, so prehash: false (noble v2 hashes by
+    // default). lowS: false keeps noble v1's output (v2 normalizes to low-S).
+    const signature = p256.sign(msgHash, proofsecretKey, { prehash: false, lowS: false })
+    signatures.push(signature)
     // console.log(`value: ${value}, sig: ${signature.toCompactHex()}`);
   })
 
@@ -169,7 +171,7 @@ async function generate (example, baseDir) {
   // A single sign data value, represented as series of bytes, is produced as output.
   // Return the concatenation of proofHash, publicKey, and mandatoryHash, in that order, as sign data.
   const signData = concatBytes(proofHash, proofPublicKey, mandatoryHash)
-  const baseSignature = p256.sign(sha256(signData), secretKey).toCompactRawBytes()
+  const baseSignature = p256.sign(sha256(signData), secretKey, { prehash: false, lowS: false })
   // baseSignature, publicKey, hmacKey, signatures, and mandatoryPointers are inputs to
   // 3.4.2 serializeBaseProofValue. This seems like a good test vector
   const rawBaseSignatureInfo = {

@@ -17,7 +17,7 @@
     length, which is what ComputeTreeShape defines. The subtree proof and
     verification functions follow that shape without building the tree.
 */
-import { concatBytes } from '@noble/hashes/utils'
+import { concatBytes } from '@noble/hashes/utils.js'
 import { getHash } from '../lib/hashes.js'
 
 const LEAF_PREFIX = Uint8Array.of(0x00)

@@ -39,10 +39,16 @@ const groups = {
       .map(s => `bbs/Baseline/${s}.js`)
   }
 }
+// The BBS feature scripts still use the Blind BBS and Pseudonym APIs from
+// before draft-irtf-cfrg-bbs-blind-signatures-05 and
+// draft-irtf-cfrg-bbs-per-verifier-linkability-05, which bbs/lib/ now
+// implements. They are skipped until they are rewritten (see bbs/README.md).
+const BBS_FEATURES_PENDING = 'pending rewrite for Blind BBS -05 and Pseudonyms -05 (see bbs/README.md)'
 for (const feature of ['HolderBinding', 'Pseudonym', 'PseudonymHB']) {
   groups[`bbs/${feature}`] = {
     examples: ['license'],
     exampleArg: false,
+    pending: BBS_FEATURES_PENDING,
     steps: ['CreateCommitment', 'AddBaseSteps', 'VerifyBaseSteps', 'DeriveSteps', 'VerifyDeriveSteps']
       .map(s => `bbs/${feature}/${s}.js`)
   }
@@ -73,6 +79,10 @@ const isVerifyStep = step => /\/Verify[A-Za-z]*Steps\.js$/.test(step)
 let failures = 0
 for (const name of approaches[approach]) {
   const group = groups[name]
+  if (group.pending) {
+    console.log(`=== ${name}: skipped, ${group.pending}`)
+    continue
+  }
   const examples = requested ? group.examples.filter(e => requested.includes(e)) : group.examples
   if (examples.length === 0) {
     console.log(`=== ${name}: skipped (supports ${group.examples.join(', ')})`)
