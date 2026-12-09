@@ -1,23 +1,22 @@
 /*
     Check to see if our example mandatory pointers work the way we thought they
-    should and generate a test vector.
-
+    should and generate a test vector. The output doesn't depend on the suite,
+    but is written to each suite's output directory (choose with --suite).
 */
 
-import { repoPath } from '../lib/paths.js'
+import { selectSuites, sicOptions } from './suites.js'
 import { examples, selectExamples } from '../lib/examples.js'
 import { mkdir, readFile, writeFile } from 'fs/promises'
 import jsPointer from 'json-pointer'
-// Output directory for each supported example; choose examples with --example
-const outputDirs = {
-  wind: repoPath('sic/output/ecdsa-sd-2023/wind/'),
-  employ: repoPath('sic/output/ecdsa-sd-2023/employ/'),
-  prc: repoPath('sic/output/ecdsa-sd-2023/prc/')
-}
+// Examples supported; choose examples with --example
+const exampleNames = ['wind', 'employ', 'prc']
 
-for (const name of selectExamples(Object.keys(outputDirs))) {
-  console.log(`*** Example: ${name} ***`)
-  await generate(examples[name], outputDirs[name])
+const selectedExamples = selectExamples(exampleNames, sicOptions)
+for (const suite of selectSuites()) {
+  for (const name of selectedExamples) {
+    console.log(`*** Suite: ${suite.cryptosuite} (${suite.curveName}), Example: ${name} ***`)
+    await generate(examples[name], suite.outputDir(name))
+  }
 }
 
 async function generate (example, baseDir) {

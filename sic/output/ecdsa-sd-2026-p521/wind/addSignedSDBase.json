@@ -1,0 +1,57 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/credentials/v2",
+    {
+      "@vocab": "https://windsurf.grotto-networking.com/selective#"
+    }
+  ],
+  "type": [
+    "VerifiableCredential"
+  ],
+  "issuer": "https://vc.example/windsurf/racecommittee",
+  "credentialSubject": {
+    "sailNumber": "Earth101",
+    "sails": [
+      {
+        "size": 5.5,
+        "sailName": "Kihei",
+        "year": 2023
+      },
+      {
+        "size": 6.1,
+        "sailName": "Lahaina",
+        "year": 2023
+      },
+      {
+        "size": 7,
+        "sailName": "Lahaina",
+        "year": 2020
+      },
+      {
+        "size": 7.8,
+        "sailName": "Lahaina",
+        "year": 2023
+      }
+    ],
+    "boards": [
+      {
+        "boardName": "CompFoil170",
+        "brand": "Wailea",
+        "year": 2022
+      },
+      {
+        "boardName": "Kanaha Custom",
+        "brand": "Wailea",
+        "year": 2019
+      }
+    ]
+  },
+  "proof": {
+    "type": "DataIntegrityProof",
+    "cryptosuite": "ecdsa-sd-2026",
+    "created": "2026-12-07T18:00:00Z",
+    "verificationMethod": "did:key:z2J9gaZAJvdhWbBPaDzo7eD2kmKdPBFNC2nMddLw3EwKN8x1rgTyVeL8PhX1H9GUCHCWUTdyQuSD1NXa3R5NcTjrbdxtYK7j#z2J9gaZAJvdhWbBPaDzo7eD2kmKdPBFNC2nMddLw3EwKN8x1rgTyVeL8PhX1H9GUCHCWUTdyQuSD1NXa3R5NcTjrbdxtYK7j",
+    "proofPurpose": "assertionMethod",
+    "proofValue": "u2V0AhViEARs9ob5J_W5aGgZ_0n-PazNMRJZHIax_7Ey_TYyL-oubgKs6zWEGSJE4D8fxF4Puqlbbhag8hSedJ4ji6yO9DpHHAbAPuhNeOSm6LBk2Efa_fs4-m1-XR0Ij_6Xvbj9FLXIa70yFXV4SsWCG2EFUl-IjPT9SHBzWJsN6CnQkW4RBJ34-WEWCJAIAb-B_hsX4PbtP_i1T5yt0kVG6DekXcZEAo54UyAa0XZUBOXwPc9IxReMvgTXx39Xsq0x-C4y30Xq6nqWKP02MPgpYQAARIjNEVWZ3iJmqu8zd7v8AESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN3u_wARIjNEVWZ3iJmqu8zd7v-OWIQB83-B8EE2V2tK795TjT0cgcpohCMyC_yZtEaENsKSMpuVLGj_jkg3WxjQ_OxK-Bt7MuIKjmB46rdr-W_V90qxKzEASSbVL5LRIiqIs74XxygB97ubdhw1XJUD5FozykP5X_fNWgW0SuSPfvLaWn0MPbusFub7dbiYZ7ZjO1cI-g9WsAZYhAAnmGD-m9PnG10sqOGyZ2vm1t-trY0aC9BepBhgHlY0WjqFh7PxdmYZiHznImqoXy_-G_FIlxw8wCQitwa97aGrjQFfn29rBP0YGXej_ZZpIDh5-K-DcIr_GnN5ktNAtuH42Tk4xgZO-pcI6vdl0NGOx2g5DCkxG5KeIK-gLagLd36koliEAJhHtiNyXmWd9Meufr2KfPwt4lm2q39Q1y3Zw6Q86daAFl9PXuKaKlQ-VFVMepfx4M8Bbz4qRaKAkg3_Hhp0B-HNAZOKwQSiPM0KYTODZ1zXOfvBd5E9HBbDAwCkiiIxN0nvpORRdholotvc8rv1n7Rxzn2ihatHjFmnGRFoCWWICUzSWIQAzV3KcrOXCG7B5sMMI1aJAG4vSGg8p1kjSVwMRIab6t5L8PUMVMbCENlL-kj0LT10jE4MzuIu86YDNTvx19rt2a4Bgya_1I6CGpp_n-rvYcpBSWYdUKLSsQSKskR2lfP84DwUTqoe3FvEO21OxDGS25xyIjs9KqWQZGl5bRKE7xUtiMFYhAB55o1BkrN_FIyNKz1ze4-NVUSZeJGQWJUXPNdI-99Z8Dq01_CfeavMO5jCm2-iqG2AuCkRAg6Puvs_88RVjL90mgD_-JefZ3SQyIHrNS8xGPNUCm66yK0iS0Gv30Fov0hCBXQGGunhrHHIfbBnccelj-D4bqKr4fi_TsR9Wwn26_YBAliEAZ_O4YvuJDp28UlOMX-XkGSv_9ZlbuQCzsmUAWsaF8QEfYnMqq1R0ZhIQCG-Zu9XJ-p6UAVBR8k2nmCtLrwgIBZOAcDtYU5z6mb1kiO7Tbl_GNK5SRdFguIOE4e4CQf5cyljGmhb6abNYi4WrkJ0wUibGO5NN-Bby-nIoWg-Ld19tRXzWIQAIIlB8oZwh5l5nRw2FTuVt4yrq5B2mvrSvOXof74MrXOadyKZI2XLg7r6scbPJpNbTwYatQ6NEubE5hPARkKr3QcA363bqqOwRpKhYyFQn-AyOKC7uL0q7yUKuTAc5_rs_KiaAeQBvCgg1R_l7xPKCLn1IldhgEuHsQcD4CAMlNigfM5YhAGH8JPCF5vypjRcUTAUIvH9u7IbK_pmi5L7A1b-mwksdoclGVZ5HGH0GUqdygj-uh6r8ra-cT3BYULTbQnGKQi4zQFkqXCePjd6C9BVJv3Lk7fj4aPI5JpJnGfXLlYmlMhkkKYCcUAK1uyhnSDwK-Bi9Jv9rOn19vQSac-_gz-DVbxTZliEAZsruytLYvgpp4tE9mMClI3d3cctJ7XPIjDSy_FVKswApg0djpDrER5jDWQiKWh_KwsL9e6Li9mJ319iW0h0akZQAVaGx4Bs4IvfV22DJknDZFnwdAWn2ZTvHmdCC7C5W0ouGfUuSvkz1f8Y4DU7buQrw49oR4Xv0B5GKLVFDa8P0_HfWIQBkBx28cF4EkDJeXsmtBKz0VqBw-ziqsA_3qmYyGuN77p19HOqn-ORt0qU-ksBd1uyHowMUfbYN1NO9nldu51w_AsA77M6Q0LahldSeAO1Vv20MRTULi3M0p_DFFkROhZc9kv7T349vtoWACMtCAwA3dHxbMGxbUuZE_6bwH9sSSsngpVYhAA8QVsVKXSIA3zV4njXDI8IGmON7PJuAvkYdwGmbG3zmRGb0LyQ16LMLpz1s3FD2NdeGYzIo--WDSlfqqDfAhGoiAEHjU15EJQ43wFtPVRJOhstOBMKSKKQhR-cpE59_6JnpqEvDqJE3p-oIBdHd-pLLeWUksJekoNTrrz6ACaAbL1DgliEAIBR9pIb9pdze0fIaK8goZ3Ax4lT-lrYKVarbPInAePBcBXvd-q7Ltvc5R1fOLkDtOrroS2FEMeUz0wz_LOdRV2QAcE85DTg-kUO1rE-p6sXXK8OazQrAMYNRMspwVRSKS62I0N5uHc_IJLRN076_quu4tGidMJyrOoYmZy0IpUmEQKuWIQByfrop3kickQMVEv4MxzXmwbL4542fvj5oDS8S00WJyBTO5ivfaNZQXqwfSD0XWpkxDwcxgyVK7cbmQlv8pFf5VEBvgba8dWUo3BUE0CkqU96ELOqKIrXuYMdFXw6xAgBdfpIjpQ9ySroP4IGNoavEQszruUj-Dp1B29KXi_yf5X1rY9YhACgM5UFYuGFieVo174c1fhLks_h8xlc9D3mOE_yInkQCvKNvwCHHOA73B6K9o7Er5ZsqAnaURjfvZ0xP_hxpZiS4gBsq51g4YzHa4vhFtul8pRcQiq9eLyos9ITW0DucvVfaJFPs9bhZ37Mf04rdvCfPc-A5KBwF88YgrJu1Kn0_n4Dl4VnL2lzc3VlcngdL2NyZWRlbnRpYWxTdWJqZWN0L3NhaWxOdW1iZXJ4Gi9jcmVkZW50aWFsU3ViamVjdC9zYWlscy8xeCAvY3JlZGVudGlhbFN1YmplY3QvYm9hcmRzLzAveWVhcngaL2NyZWRlbnRpYWxTdWJqZWN0L3NhaWxzLzI"
+  }
+}

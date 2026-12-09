@@ -1,0 +1,57 @@
+{
+  "baseSignature": "011b3da1be49fd6e5a1a067fd27f8f6b334c44964721ac7fec4cbf4d8c8bfa8b9b80ab3acd61064891380fc7f11783eeaa56db85a83c85279d2788e2eb23bd0e91c701b00fba135e3929ba2c193611f6bf7ece3e9b5f97474223ffa5ef6e3f452d721aef4c855d5e12b16086d8415497e2233d3f521c1cd626c37a0a74245b8441277e3e",
+  "publicKey": "z2J9gaYgs95jEHJQ5Vjm6rEhxosNyVjLNMr82dcTfgxyJq5KpjMrdoD1fqAKTG5ksgeFbiENcK6PVxfwYSsvUt3XJGnUx5X7",
+  "signatures": [
+    "01f37f81f04136576b4aefde538d3d1c81ca688423320bfc99b4468436c292329b952c68ff8e48375b18d0fcec4af81b7b32e20a8e6078eab76bf96fd5f74ab12b31004926d52f92d1222a88b3be17c72801f7bb9b761c355c9503e45a33ca43f95ff7cd5a05b44ae48f7ef2da5a7d0c3dbbac16e6fb75b89867b6633b5708fa0f56b006",
+    "00208941f286708799799d1c36153b95b78cabab90769afad2bce5e87fbe0cad739a7722992365cb83bafab1c6cf26935b4f061ab50e8d12e6c4e613c04642abdd0700dfaddbaaa3b04692a16321509fe03238a0bbb8bd2aef250ab9301ce7faecfca89a01e401bc2820d51fe5ef13ca08b9f5225761804b87b10703e0200c94d8a07cce",
+    "0187f093c2179bf2a6345c51301422f1fdbbb21b2bfa668b92fb0356fe9b092c7687251956791c61f4194a9dca08feba1eabf2b6be713dc16142d36d09c62908b8cd0164a9709e3e377a0bd05526fdcb93b7e3e1a3c8e49a499c67d72e562694c86490a60271400ad6eca19d20f02be062f49bfdace9f5f6f41269cfbf833f8355bc5366",
+    "019b2bbb2b4b62f829a78b44f66302948dddddc72d27b5cf2230d2cbf1552acc00a60d1d8e90eb111e630d642229687f2b0b0bf5ee8b8bd989df5f625b48746a4650015686c7806ce08bdf576d832649c36459f07405a7d994ef1e67420bb0b95b4a2e19f52e4af933d5ff18e0353b6ee42bc38f684785efd01e4628b5450daf0fd3f1df",
+    "01901c76f1c1781240c9797b26b412b3d15a81c3ece2aac03fdea998c86b8defba75f473aa9fe391b74a94fa4b01775bb21e8c0c51f6d837534ef6795dbb9d70fc0b00efb33a4342da8657527803b556fdb43114d42e2dccd29fc31459113a165cf64bfb4f7e3dbeda1600232d080c00ddd1f16cc1b16d4b9913fe9bc07f6c492b278295",
+    "003c415b15297488037cd5e278d70c8f081a638decf26e02f9187701a66c6df399119bd0bc90d7a2cc2e9cf5b37143d8d75e198cc8a3ef960d295faaa0df0211a88801078d4d79109438df016d3d54493a1b2d38130a48a290851f9ca44e7dffa267a6a12f0ea244de9fa820174777ea4b2de59492c25e928353aebcfa0026806cbd4382"
+  ],
+  "labelMap": {
+    "dataType": "Map",
+    "value": [
+      [
+        "c14n0",
+        "u8k5tYrKlCO8ZgbpDTXFKcGHLcELCVMV2Y_XR_IBh0kQuju0Sv7m3jboQzULVg3UdKE1RCG4dukeUXLItDijOYg"
+      ],
+      [
+        "c14n1",
+        "uEFuzdPfBn7Nk7-9HEUv7goy18-5p-X3Z35dydE3x_izmnI4vutoUVBWHDLp0m_Q4rGef0Jrl0QfDFO4QOKFLkA"
+      ],
+      [
+        "c14n2",
+        "u5TmpTLh1pktThlL41zjK_x5l9dDRS1aVRJrKyZgqm5xZc0eedv4w-KT806OvVJ4XrxL1gBfSjdpsC8m5VLXu2w"
+      ],
+      [
+        "c14n3",
+        "u36t0OGRTAWtfaHvHRgmBHWA-2MhJOjnWfOM6DgzPk2ME0kaxdsNm824HXmSj4MjD7yYDocCRkKINU_UjGndejw"
+      ],
+      [
+        "c14n4",
+        "ujUq5Sh5tLnDA3xu99KujgVmhMxSZNN0173b3hTp_eYyqev3ivUIL75Ex-V9RNdmis2mBw83lzloV5F5mjVavQQ"
+      ],
+      [
+        "c14n5",
+        "uYT_sTzsgdFdj9YH4ti-e5wcNZtvKXqBw0uEwpDzWWI1bEXkBFRXfAhlLxYr7HYapMUPNC2OWJkRfsbibg-_Hng"
+      ]
+    ]
+  },
+  "mandatoryIndexes": [
+    0,
+    1,
+    2,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    16,
+    17,
+    18,
+    19
+  ]
+}

@@ -1,5 +1,6 @@
 /*
-    Signed Individual Claims (SIC) proof values: ecdsa-sd-2023.
+    Signed Individual Claims (SIC) proof values: ecdsa-sd-2023 and
+    ecdsa-sd-2026.
 
     Reference: https://w3c.github.io/vc-di-ecdsa/ (ecdsa-sd-2023 functions)
 */
@@ -68,18 +69,23 @@ export function serializeDerivedProofValue ({ baseSignature, publicKey, signatur
 /*
   parseDerivedProofValue: check the header bytes 0xd9, 0x5d, 0x01, CBOR-decode
   the rest and ensure the result is an array of five elements: a byte array of
-  length 64, a byte array (the multikey-encoded public key, 35 bytes for
-  P-256), an array of byte arrays each of length 64, a map of integers to byte
-  arrays of length 32, and an array of integers, throwing an error if not.
-  The label map is returned in its compressed form.
+  the signature length, a byte array (the multikey-encoded public key), an
+  array of byte arrays each of the signature length, a map of integers to byte
+  arrays of the hash output length (the HMAC labels), and an array of
+  integers, throwing an error if not. The label map is returned in its
+  compressed form.
+
+  The lengths depend on the curve and hash: 64-byte signatures and 32-byte
+  labels for P-256 with SHA-256, 96 and 48 for P-384 with SHA-384, and 132 and
+  64 for P-521 with SHA-512.
 */
-export function parseDerivedProofValue (proofValue) {
+export function parseDerivedProofValue (proofValue, { sigLength = 64, labelLength = 32 } = {}) {
   const [baseSignature, publicKey, signatures, compressedLabelMap, mandatoryIndexes] =
     parseProofValue(proofValue, DERIVED_HEADER, 5)
-  checkBytes(baseSignature, 'baseSignature', 64)
+  checkBytes(baseSignature, 'baseSignature', sigLength)
   checkBytes(publicKey, 'publicKey')
-  checkArrayOf(signatures, 'signatures', sig => checkBytes(sig, 'signature in signatures array', 64))
-  checkCompressedLabelMap(compressedLabelMap, v => v instanceof Uint8Array && v.length === 32)
+  checkArrayOf(signatures, 'signatures', sig => checkBytes(sig, 'signature in signatures array', sigLength))
+  checkCompressedLabelMap(compressedLabelMap, v => v instanceof Uint8Array && v.length === labelLength)
   checkIntegerArray(mandatoryIndexes, 'mandatory indexes')
   return { baseSignature, publicKey, signatures, compressedLabelMap, mandatoryIndexes }
 }

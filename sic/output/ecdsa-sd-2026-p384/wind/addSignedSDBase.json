@@ -1,0 +1,57 @@
+{
+  "@context": [
+    "https://www.w3.org/ns/credentials/v2",
+    {
+      "@vocab": "https://windsurf.grotto-networking.com/selective#"
+    }
+  ],
+  "type": [
+    "VerifiableCredential"
+  ],
+  "issuer": "https://vc.example/windsurf/racecommittee",
+  "credentialSubject": {
+    "sailNumber": "Earth101",
+    "sails": [
+      {
+        "size": 5.5,
+        "sailName": "Kihei",
+        "year": 2023
+      },
+      {
+        "size": 6.1,
+        "sailName": "Lahaina",
+        "year": 2023
+      },
+      {
+        "size": 7,
+        "sailName": "Lahaina",
+        "year": 2020
+      },
+      {
+        "size": 7.8,
+        "sailName": "Lahaina",
+        "year": 2023
+      }
+    ],
+    "boards": [
+      {
+        "boardName": "CompFoil170",
+        "brand": "Wailea",
+        "year": 2022
+      },
+      {
+        "boardName": "Kanaha Custom",
+        "brand": "Wailea",
+        "year": 2019
+      }
+    ]
+  },
+  "proof": {
+    "type": "DataIntegrityProof",
+    "cryptosuite": "ecdsa-sd-2026",
+    "created": "2026-12-07T18:00:00Z",
+    "verificationMethod": "did:key:z82LkuBieyGShVBhvtE2zoiD6Kma4tJGFtkAhxR5pfkp5QPw4LutoYWhvQCnGjdVn14kujQ#z82LkuBieyGShVBhvtE2zoiD6Kma4tJGFtkAhxR5pfkp5QPw4LutoYWhvQCnGjdVn14kujQ",
+    "proofPurpose": "assertionMethod",
+    "proofValue": "u2V0AhVhg-iwicW-ANK2hJqx-FtFKLVhYkqCRQW_Y9AEWICgx3iDmxCtlBPVmRQr-_tgDAPnG0mIgmQfNu-QP6IAJc-2KCe62qPoApsaQzaK0SALQWsLvxSNS0_14YHLCiJiraUp7WDOBJANwJvzD-L4Yelt2LaBzzcm-s3iaDwq7ES6NLhczkCL1qyIEHfUAz8qZdkHlxRA0ytJYMAARIjNEVWZ3iJmqu8zd7v8AESIzRFVmd4iZqrvM3e7_ABEiM0RVZneImaq7zN3u_45YYMohAYEsCAmo_fiDKFGhzFiYXrSaYZJCt8MaELnY3p1tUF2DSXU6JDc6_7y4mQOuIWdj9ZTXCJsW_nDYxYuqAYNi-7BYrgV0QZAgIzPX6T6YbPGUjk9RmnXKvZiWO6jb7Vhg4vKHHD6E8bckqnskRvxaJJGzPy_B-dFldMlYx2D1SX3pbDziSz3fCGOr01pJdHAfEfvsl1KVeG3giH7dfg5LXTlO7wtHlX-pSrU0phthAgAkSlMkW018L7HTocqXLieEWGAuetK-JLz_qblDtdAtt-BvhqC8LbBsZ_7POxE8tqTm25ptHFXpOSucwwhZK5BnmFVmH2WLoQHCtNHr3Hx_Z2rPGlEnZqxFo_ejCrNVX3T8INe1c1SAU3YiTbrn9NXv3TlYYO1ofBoGp3cYcPoZ7V2NPCWNS1fGq4Kg76tQWLl36V_nLlNVKNH0GGlba-L-qO_bPZJrINzFYBM_4-TNglS6lvH63e2FKX0JWJn_OBPfvkHh0j7O0Fg_HBndhL1QKsPMTlhgWDkPEejfvxS2fkTVvqgdp_s4g48QeZLuM06G5iGRu82R82nayfMVfvBW10P3Bt8NZZ2ABC69ewvJGz_wyloOTqe9UfUA4yIhvDQtgtMvVPYjs-Qtou6WpP78i1E14D13WGBWFgB0AHDOWgrzvVOcpJ8HGVrZlLlFQQafBY8GWCt12hYrn1nCO2gdbXXmqA5qAgiLIgADaoNONyVzyZCZhajZDqqfk4Ku5GBeraNwL3Ez-tj-NbEXRtfLaBDEfB0G051YYGJGUnNHNvDDF6X2474nSS6dT5XfpVK7qvfAKxUWeXjPeBX3NtmDLmQipWbeQzj7SQ3gzb0f-JCUIjWTVvh0v8t2D8j5qTweXzjHp9LSMLaBRnyQxK2umUrn0RWIhLu_ZFhgLJfLUn-5Wd0PS7C7O4jGGpcwYo8PBJ7ffrlc-7y01mgmxoyj73y_hx0hNSvbPK6LNgHKqwRBTeVpjAPe_JtcBiecGhClO9dMaBYKE2MtYPrs1yWzu8ZO2CmXcLn2Vz1xWGDaPUbctWCOR3BYOxlt6I2nwg4UTgfLbRPJ2CsZ-kHbE2I0Wlw3m5wu-GS6b1nZ1K1D8fvsSi7w9Ci9Bc8_BFrxkC-0ZCVu9NGk4HaSKfDWNyhVwDo2XD24_7O7c-NFt85YYO7iNi8iTWatnMW8J77R0JlKjR752cLYEv0JRj51_jvGOp-l0ySNCKM3tWyAjqCoYlaqzrDoRqNh-KPP9UMFPp64eKzGmYXDQEF_Y65o5YCqy0dZ_NOnJWbtaNWl48VUilhgKkQUBdQ4RvlzOkJ2ANAMUg6CkUl2YNC-lnC93knCI3HvX3zOtzNM7Mb3m56jiJDXe-qqSJQAJufco79CA-YhxhUl0tNAx3HIQnxRwT5vRfBtB9o8_J3Ny1Wa5evY2PUBWGBOUW3fiBrm9BoYttpvzqDVwaRX_0Kd49zlvF-2l_uePKwLi6mN3AXAQL7pskE6uTYdTDf2HJ2WL07npr61stRUPYAumK4LxLUhHkV-0j_sai76SAfnvU6QcofLoIzNLS1YYP7Cp7Oe_zwABXZMOz0QVbNTNzvAd7M98SmHaG_-nYwA8f37tTbIPFjkdez8Q_yyIFvuNWeKDdjKNW4lg9zjl8tRmIk8djfXw-RSOaXnKE0jEnnwvoSI5FkgYAeCbfF7hFhgfESsJ1c-WZXqgXkLcst--o_Cc_ynpvEpg4-VHZbixxDAcGe6GX3iB41fvGgoIpX7tc7IDQGCddfaFYscm8aZIA-i8FuDoSusGQVGJ1wrB--fQ-0vFzxrGJQ4PyJcFsT6hWcvaXNzdWVyeB0vY3JlZGVudGlhbFN1YmplY3Qvc2FpbE51bWJlcngaL2NyZWRlbnRpYWxTdWJqZWN0L3NhaWxzLzF4IC9jcmVkZW50aWFsU3ViamVjdC9ib2FyZHMvMC95ZWFyeBovY3JlZGVudGlhbFN1YmplY3Qvc2FpbHMvMg"
+  }
+}

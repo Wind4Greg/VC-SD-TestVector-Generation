@@ -10,9 +10,12 @@
     Key steps:
     1. [createDisclosureData](https://w3c.github.io/vc-di-ecdsa/#createdisclosuredata)
     2. [serializeDerivedProofValue](https://w3c.github.io/vc-di-ecdsa/#serializederivedproofvalue)
+
+    Runs for each SIC suite in sic/suites.js (ecdsa-sd-2023 with P-256,
+    ecdsa-sd-2026 with P-384 and with P-521); choose with --suite.
 */
-import { repoPath } from '../lib/paths.js';
 import { parseBaseProofValue, serializeDerivedProofValue } from './proofValue.js';
+import { selectSuites, sicOptions } from './suites.js';
 import { examples, selectExamples } from '../lib/examples.js';
 import {createDisclosureData} from '../lib/sdCommon.js';
 import { mkdir, readFile, writeFile } from 'fs/promises'
@@ -33,19 +36,18 @@ function replacerMap (key, value) { // See https://stackoverflow.com/questions/2
   }
 }
 
-// Output directory for each supported example; choose examples with --example
-const outputDirs = {
-  wind: repoPath('sic/output/ecdsa-sd-2023/wind/'),
-  employ: repoPath('sic/output/ecdsa-sd-2023/employ/'),
-  prc: repoPath('sic/output/ecdsa-sd-2023/prc/')
+// Examples supported; choose examples with --example
+const exampleNames = ['wind', 'employ', 'prc']
+
+const selectedExamples = selectExamples(exampleNames, sicOptions)
+for (const suite of selectSuites()) {
+  for (const name of selectedExamples) {
+    console.log(`*** Suite: ${suite.cryptosuite} (${suite.curveName}), Example: ${name} ***`)
+    await generate(suite, examples[name], suite.outputDir(name))
+  }
 }
 
-for (const name of selectExamples(Object.keys(outputDirs))) {
-  console.log(`*** Example: ${name} ***`)
-  await generate(examples[name], outputDirs[name])
-}
-
-async function generate (example, baseDir) {
+async function generate (suite, example, baseDir) {
   await mkdir(baseDir, { recursive: true })
 
   // Chosen to be tricky as mandatory has "/boards/0/year" and we are going to
@@ -85,7 +87,7 @@ async function generate (example, baseDir) {
 
   const {revealDocument, mandatoryIndexes, selectiveIndexes, verifierLabelMap, 
     mandatory, nonMandatory} = await createDisclosureData(document, 
-      mandatoryPointers, selectivePointers, hmacKey, true);
+      mandatoryPointers, selectivePointers, hmacKey, true, suite.hash);
 
   // console.log("verifierLabelMap:");
   // console.log(verifierLabelMap);
