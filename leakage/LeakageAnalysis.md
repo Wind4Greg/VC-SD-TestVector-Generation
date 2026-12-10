@@ -26,8 +26,13 @@ The numbers below come from [`LeakageDemo.js`](LeakageDemo.js) in this folder.
     dummy items shuffled together. Appending dummies, or interleaving them
     with real items that keep their sorted order, still leaks.
   * the label ranks are padded separately.
-  A full shuffle costs extra derived-proof bytes, and for SHoC it also
-  removes the locality that keeps subtree proofs small.
+  Padding costs derived-proof bytes. For SHoC a full shuffle also removes the
+  locality that keeps subtree proofs small. The shuffle itself costs nothing
+  extra in the derived proof.
+* A prototype keyed padding shuffle, `padAndShuffle`, meets all three
+  conditions. With it, the example credentials are indistinguishable to the
+  verifier. It fits into the existing Data Integrity and bbs-2023 algorithms
+  as a few added steps (section 6).
 
 ## Glossary
 
@@ -103,8 +108,11 @@ map:
 | BBS | Absolute (BBS message indexes) | One signature covers the whole message list, and `ProofVerify` needs the slot each disclosed message came from. |
 | SHoC | Absolute (Merkle leaf positions) | The path from a leaf to the root encodes the leaf's position. |
 
-(BBS numbers only the non-mandatory statements, which go into the messages;
-the mandatory statements go into the BBS header. This changes nothing below.)
+BBS and SHoC number only the non-mandatory statements. The mandatory
+statements are covered separately: by the BBS header, or by the
+`mandatoryHash` in SHoC. In the demo the credential's type and
+`credentialSubject` statements are mandatory, so A has 16 non-mandatory
+statements and C has 20.
 
 Absolute indexes leak the amount of undisclosed data, whichever label map is
 used. Both label maps put the nodes in a random order. But each node's
@@ -114,17 +122,18 @@ undisclosed statements that sort before or between them:
 
 * **Gaps.** The gap between two disclosed groups is the total size of the
   undisclosed nodes sorted in between.
-* **Range.** An index of 18 or more cannot occur in a credential with 18
-  statements.
+* **Range.** An index of 16 or more cannot occur in a credential with 16
+  non-mandatory statements.
 * **Offsets inside a node.** The `credentialSubject` node's `:sails` links
   are sorted by the labels of the sails they point to. So the disclosed
   link's offset inside that node is the number of sails sorted before the
   disclosed sail. The node's total length is the number of sails.
 
 Undisclosed data stays hidden only when it all sorts after the last disclosed
-statement. For variants A and C (section 2) the exact TVD of the absolute
-indexes is 17/21 ≈ 0.81 under either label map. In 81% of presentations of C
-the indexes could not have come from A. Relative indexes carry none of this
+statement. For variants A and C (section 2) the TVD of the absolute indexes
+is about 0.67 under either label map (estimated from 20000 samples). If no
+statement were mandatory, so that all 18 or 22 statements were indexed, it
+would be exactly 17/21 ≈ 0.81. Relative indexes carry none of this
 information.
 
 **Verifier's view.** Everything the verifier receives in a presentation; see
@@ -191,7 +200,7 @@ right with probability (1 + TVD)/2:
 |---|---|
 | 0 | 50% (a coin flip) |
 | 0.28 (shuffled label ranks, A vs C) | 64% |
-| 0.81 (absolute indexes as in BBS and SHoC, either label map, A vs C) | 90% |
+| 0.67 (absolute indexes as in BBS and SHoC, either label map, A vs C) | 83% |
 | 1 | 100% |
 
 The demo only has samples, not the exact probabilities, so it estimates TVD
@@ -241,8 +250,8 @@ What the verifier sees depends on the approach:
 | Approach | Positions revealed | Counts revealed |
 |---|---|---|
 | SIC (`ecdsa-sd-*`) | only relative indexes of the mandatory statements among the revealed ones | none |
-| SHoC | absolute leaf positions of the disclosed and mandatory statements | signed leaf count |
-| BBS (`bbs-2023`) | absolute message indexes of the disclosed statements | message count |
+| SHoC | absolute leaf positions of the disclosed non-mandatory statements | signed leaf count (non-mandatory statements) |
+| BBS (`bbs-2023`) | absolute message indexes of the disclosed non-mandatory statements | message count (non-mandatory statements) |
 
 In every approach the verifier also receives the label map, i.e., the
 issuer's labels for the disclosed blank nodes.
@@ -256,7 +265,7 @@ dataset. That section leaves the post-processing to Data Integrity.
 **Raw labels (no cryptosuite uses these).** A and B produce the same
 disclosed claims but different views. The `credentialSubject` node is
 `_:c14n4` in A and `_:c14n5` in B. The disclosed `sails` link is at index 11
-in A and 14 in B.
+in A and 14 in B (counting all statements).
 
 **Dictionary attack.** The secret is the 6.1 sail's year, 2023. The verifier
 recomputes the view for every candidate year from 2000 to 2026 and keeps the
@@ -265,7 +274,7 @@ candidates that match:
 | RDFC hash | Label map only (SIC) | Labels and positions (BBS/SHoC) |
 |---|---|---|
 | SHA-256 | 8 of 27 years | 8 of 27 years |
-| SHA-384 | 22 of 27 years | 20 of 27 years |
+| SHA-384 | 22 of 27 years | 22 of 27 years |
 
 The leak is real but uneven. How much it narrows the value depends on how the
 hash happens to split the candidates.
@@ -276,9 +285,9 @@ the key, so the dictionary attack fails. Over 5000 fresh keys:
 | What the verifier observes | Label map | Where it occurs | A vs A′ | A vs B | A vs C |
 |---|---|---|---|---|---|
 | Labels only | HMAC | SIC (`ecdsa-sd-*`) | n/a | n/a | n/a |
-| Labels only (ranks) | Shuffled | SIC with the shuffled map | 0.029 | 0.030 | **0.280** |
-| Absolute indexes | Shuffled | BBS, SHoC | 0.074 | 0.083 | **0.809** |
-| Absolute indexes | HMAC | none; a control | 0.089 | 0.079 | **0.815** |
+| Labels only (ranks) | Shuffled | SIC with the shuffled map | 0.017 | 0.022 | **0.287** |
+| Absolute indexes | Shuffled | BBS, SHoC | 0.029 | 0.029 | **0.667** |
+| Absolute indexes | HMAC | none; a control | 0.033 | 0.035 | **0.673** |
 
 * **HMAC labels only.** No TVD is given. The labels are fresh random strings
   for every key, so no two samples match, and the estimate is 1 even for
@@ -290,7 +299,7 @@ the key, so the dictionary attack fails. Over 5000 fresh keys:
 * **Size.** A change in size is not hidden once label ranks or absolute
   indexes are visible.
 * **The two absolute-index rows match.** Both label maps put the nodes in a
-  uniformly random order, so the exact TVD is 17/21 ≈ 0.81 for both. The
+  uniformly random order, so the TVD is the same for both, about 0.67. The
   leak comes from revealing absolute indexes, not from either label map (see
   *Absolute and relative indexes* in the glossary). No cryptosuite pairs the
   HMAC map with absolute indexes; the row is there to show this.
@@ -301,7 +310,7 @@ the key, so the dictionary attack fails. Over 5000 fresh keys:
 |---|---|
 | SIC + HMAC label map | nothing found |
 | SIC + shuffled label map | blank node count (through the label ranks) |
-| SHoC + shuffled label map | exact statement count (signed leaf count), positions that depend on node sizes, blank node count |
+| SHoC + shuffled label map | exact non-mandatory statement count (signed leaf count), positions that depend on node sizes, blank node count |
 | BBS + shuffled label map | exact non-mandatory statement count (message count), positions that depend on node sizes, blank node count |
 | Raw RDFC labels | essentially arbitrary content (section 3) |
 
@@ -334,8 +343,8 @@ Buckets used:
 * **pow2**: the next power of two.
 * **fixed32**: a fixed size of 32.
 
-In this example BBS has 16 messages for A and 20 for C, and SHoC has 18
-leaves for A and 22 for C.
+In this example both approaches sign the non-mandatory statements: 16 for A
+and 20 for C (BBS messages or SHoC leaves).
 
 The TVD is estimated on scalar features of the view (count, maximum and
 minimum disclosed position, and adjacent disclosed pairs), so it is a
@@ -350,26 +359,27 @@ depends on undisclosed data:
 |---|---|---|---|---|
 | BBS / none | count | 0.000 | **1.000** | 656 / 784 |
 | BBS / pow2 / any | count | 0.000 | **1.000** | 656 / 1168 |
-| BBS / fixed32 / append | max position | 0.027 | **0.578** | 1168 / 1168 |
-| BBS / fixed32 / interleave | adjacent pairs | 0.005 | **0.132** | 1168 / 1168 |
-| BBS / fixed32 / shuffle | (none above noise) | ≈ 0.02 | ≈ 0.02 | 1168 / 1168 |
-| SHoC / none | count | 0.000 | **1.000** | 183 / 208 |
-| SHoC / pow2 or fixed32 / append | max position | 0.029 | **0.740** | 223 / 240 |
-| SHoC / pow2 or fixed32 / interleave | adjacent pairs | 0.013 | **0.165** | 302 / 286 |
-| SHoC / pow2 or fixed32 / shuffle | (none above noise) | ≈ 0.02 | ≈ 0.03 | 371 / 370 |
+| BBS / fixed32 / append | max position | 0.017 | **0.579** | 1168 / 1168 |
+| BBS / fixed32 / interleave | adjacent pairs | 0.022 | **0.128** | 1168 / 1168 |
+| BBS / fixed32 / shuffle | (none above noise) | ≈ 0.01 | ≈ 0.01 | 1168 / 1168 |
+| SHoC / none | count | 0.000 | **1.000** | 150 / 179 |
+| SHoC / pow2 / any | count | 0.000 | **1.000** | 150–206 / 206–319 |
+| SHoC / fixed32 / append | max position | 0.017 | **0.579** | 182 / 206 |
+| SHoC / fixed32 / interleave | adjacent pairs | 0.006 | **0.126** | 256 / 245 |
+| SHoC / fixed32 / shuffle | (none above noise) | 0.007 | 0.029 | 319 / 320 |
 
 Label ranks (shuffled label map), maximum disclosed rank:
 
 | Ranks | A vs A′ | A vs C |
 |---|---|---|
-| ranks 0..n−1 (current shuffled map) | 0.015 | **0.293** |
-| padded: distinct random values in 0..15 | 0.026 | 0.027 |
+| ranks 0..n−1 (current shuffled map) | 0.009 | **0.287** |
+| padded: distinct random values in 0..15 | 0.028 | 0.023 |
 
 Observations:
 
-1. **Padding has to cover every credential that should look alike.** BBS
-   with power-of-two buckets puts A (16) and C (20) in different buckets, so
-   the count still separates them. A bucket is effectively part of 𝓛:
+1. **Padding has to cover every credential that should look alike.**
+   Power-of-two buckets put A (16) and C (20) in different buckets, so the
+   count still separates them, for BBS and SHoC alike. A bucket is effectively part of 𝓛:
    padding replaces "exact count" with "bucket", nothing more.
 2. **Where the dummies go matters.**
    * *Appending* leaves the disclosed positions bounded by the real count.
@@ -382,10 +392,12 @@ Observations:
 3. **A full shuffle has protocol consequences.**
    * Today the verifier pairs the revealed statements with indexes by
      sorting both, which works because the issuer's order is a sorted order.
-     After a shuffle the derived proof would have to carry the order of the
-     disclosed statements (about k·log₂k bits for k disclosed statements).
+     After a shuffle that no longer works. The fix costs nothing: the holder
+     lists the indexes in the order the verifier will sort the revealed
+     statements, instead of in ascending order (section 6). An earlier
+     version of this analysis wrongly estimated k·log₂k extra bits.
    * For SHoC, a shuffle scatters the disclosed leaves across the tree. That
-     enlarges the subtree proof (about 220 → 370 bytes here), because
+     enlarges the subtree proof (about 180 → 320 bytes here), because
      locality is what keeps Merkle proofs small.
 4. **Padding statements does not hide the blank node count.** The shuffled
    label map's ranks need their own padding. Drawing distinct values from a
@@ -401,7 +413,124 @@ Observations:
    form, and those dummies would have to be indistinguishable from real
    claims under the schema the verifier knows.
 
-## 6. What the specifications say today
+## 6. A keyed padding shuffle (prototype)
+
+[`padAndShuffle.js`](padAndShuffle.js) prototypes a primitive that BBS and
+SHoC could share. Section 6 of the demo runs it.
+
+### The algorithm
+
+Inputs: the HMAC key already in the base proof, the hash function, the list
+of non-mandatory statements (after blank node relabelling), and `totalSize`.
+
+1. If `totalSize` is smaller than the number of statements *n*, return an
+   error. Setting `totalSize` = *n* gives a shuffle without padding.
+2. Give each real statement the sort key
+   `HMAC(key, "statement" ‖ 0x00 ‖ nquad)`. Give each dummy *j* (for *j* from
+   0 to `totalSize` − *n* − 1) the sort key
+   `HMAC(key, "dummy-order" ‖ 0x00 ‖ j)`.
+3. Sort all items by sort key. This is a keyed pseudorandom permutation that
+   the holder can recompute from the credential and the key.
+4. Dummy *j* carries the value `HMAC(key, "dummy-value" ‖ 0x00 ‖ j)`: the
+   octets of a BBS message, or the statement input to a SHoC leaf hash.
+   Undisclosed messages and leaves are never shown to the verifier, so
+   derived values cannot be told apart from real ones.
+
+The tags and the 0x00 byte separate the uses of the key. The existing label
+map input, the bare canonical label `c14nX`, cannot collide with them,
+because canonical labels contain no 0x00 byte.
+
+Two companion functions:
+
+* **Padded shuffled label map.** Rank the real labels' HMAC values together
+  with `totalLabels` − *n* dummy values
+  `HMAC(key, "dummy-bnode" ‖ 0x00 ‖ j)`. The ranks then fall in
+  0..`totalLabels` − 1 and no longer bound the number of blank nodes.
+* **Index pairing.** The holder lists the disclosed indexes in the order the
+  verifier will sort the revealed statements. The verifier pairs its sorted
+  statements with the indexes in the order received, then sorts the pairs by
+  index. The derived proof does not grow.
+
+### Results (SHA-256, 5000 trials)
+
+The demo checked 800 arrangements. In each, the holder recomputed the
+issuer's order and dummies from the key, and the verifier paired every
+revealed statement with its issuer position.
+
+| Approach / total size | A vs A′ | A vs B | A vs C | Size A / C (bytes) |
+|---|---|---|---|---|
+| BBS / shuffle only | 0.000 | 0.000 | **1.000** (count) | 656 / 784 |
+| BBS / padded to 32 | 0.030 | 0.034 | 0.041 | 1168 / 1168 |
+| SHoC / shuffle only | 0.000 | 0.000 | **1.000** (count) | 206 / 244 |
+| SHoC / padded to 32 | 0.030 | 0.034 | 0.041 | 320 / 319 |
+| Padded label ranks (16 slots) | 0.029 | 0.024 | 0.035 | — |
+
+* Shuffling without padding hides value changes and removes the effects of
+  sorted order (gaps, contiguity, offsets), but the count remains.
+* Padding to 32 with padded ranks puts every observable at the noise floor.
+  A run with SHA-384 (48-byte hashes, so larger SHoC proofs) gave the same
+  result.
+
+### Where it fits in the algorithms
+
+Mandatory statements are not padded or shuffled. They are always disclosed,
+so their count is known anyway.
+
+**Create base proof** (DI Create Base Proof; bbs-2023 Create Base Proof):
+
+* In TransformSD, for the SHoC and BBS approaches, use the padded shuffled
+  label map instead of `createShuffledIdLabelMapFunction`.
+* After TransformSD has separated `mandatory` from `nonMandatory`, replace
+  `nonMandatory` with the output of `padAndShuffle`.
+* Everything downstream then works on the padded list:
+  * SHoC: MerkleizeSD sets `treeSize` to the padded count, and salts and
+    leaves are computed by position as today.
+  * BBS: the `bbsMessages` are the padded list.
+* `totalSize` and `totalLabels` are issuer inputs, best fixed per credential
+  type or by an ecosystem profile rather than per credential. The holder needs
+  both to recompute the list:
+  * SHoC already carries `treeSize` in the base proof.
+  * bbs-2023 would need to carry them, or derive them from a policy
+    identifier.
+
+**Create derived proof** (DI Add Derived Proof and CreateDisclosureData;
+bbs-2023 Add Derived Proof):
+
+* In CreateDisclosureData, recompute the padded, shuffled list from the HMAC
+  key, using the same label map as at issuance.
+* `selectiveIndexes` become positions in that list, listed in the verifier's
+  sorted order rather than ascending.
+* Steps that need the full list use the padded one:
+  * BBS `ProofGen` takes all messages, dummies included.
+  * SHoC computes leaf hashes and `CreateSubtreeProof` over all
+    `treeSize` leaves.
+
+**Verify derived proof** (DI CreateVerifyData; bbs-2023 Verify Derived
+Proof):
+
+* Pair the verifier's sorted non-mandatory statements with
+  `selectiveIndexes` in the order received, and sort the pairs by index
+  before BBS `ProofVerify` or `VerifySubtreeProof`. This is the only change
+  for the verifier.
+* Nothing else changes, because the shuffled labels are already just
+  numbers.
+
+**SIC.** No change is needed. Its derived proof carries no absolute indexes
+or counts, and its HMAC label map carries no ranks.
+
+### Open design points
+
+* **The `treeSize` policy bound.** DI requires a configured upper bound on
+  `treeSize`. Padding raises `treeSize`, so the bound has to allow for the
+  padded size.
+* **The cost of a fixed bucket.** BBS pays 32 bytes per dummy in every
+  presentation. SHoC pays in subtree proof size because of the scattering.
+  A per-type bucket keeps the cost predictable.
+* **Size versus ordering.** Whether to shuffle without padding: it removes
+  the leaks that come from sorted order at almost no cost, but SHoC subtree
+  proofs still grow.
+
+## 7. What the specifications say today
 
 | Specification | Status |
 |---|---|
@@ -411,25 +540,24 @@ Observations:
 | vc-di-ecdsa | Only informative test-vector prose ("to avoid potential information leakage from the blank node id ordering"). |
 | vc-di-quantum-resistant | No discussion of label or order leakage, or of size. |
 
-## 7. Suggestions and open questions for the group
+## 8. Suggestions and open questions for the group
 
 1. Add a leakage-profile framing to the Data Integrity threat model, and have
    each selective disclosure approach state its 𝓛, unpadded and padded.
 2. Move the explanation of label and order leakage from vc-di-bbs into Data
    Integrity, where RDF-CANON already points, and reference it from the
    cryptosuites.
-3. SHoC: should padding of the leaf count be specified? If so, the dummies
-   need uniform placement, and the group must accept the cost in ordering
-   information and subtree proof size.
-4. BBS: if message-count padding is recommended, specify where the dummies
-   go. Appending them does not achieve the goal.
-5. Shuffled label map: consider padding the ranks.
-6. The label-map choice for each approach (HMAC map for SIC; shuffled map
+3. SHoC and BBS: consider a shared keyed padding shuffle such as the
+   prototype in section 6, with an issuer-chosen total size. Appending
+   dummies does not achieve the goal, and dummies interleaved with real
+   statements that keep their sorted order still leak.
+4. Shuffled label map: consider padding the ranks (section 6).
+5. The label-map choice for each approach (HMAC map for SIC; shuffled map
    for SHoC and BBS) matches these results. SIC loses nothing in linkability
    by using the HMAC map, and gains the fact that the blank node count is
    hidden.
 
-## 8. Limitations
+## 9. Limitations
 
 * One small credential and one disclosure choice. The numbers illustrate the
   mechanisms; they do not measure real credentials.
@@ -439,7 +567,12 @@ Observations:
 * The verifier is the only adversary considered. A verifier colluding with
   the issuer, timing, and transport sizes are out of scope.
 * The SHoC and BBS observables are modelled from the specifications rather
-  than produced with the real proof algorithms.
+  than produced with the real proof algorithms. The `padAndShuffle`
+  prototype has not been integrated with real BBS or SHoC implementations.
+* The mandatory statements in the demo are the credential's type and
+  `credentialSubject` link. The index results depend on that choice: with no
+  mandatory statements the absolute-index TVD is 17/21 ≈ 0.81 instead of
+  about 0.67.
 
 ## Reproducing
 

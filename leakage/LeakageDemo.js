@@ -18,12 +18,17 @@
 
   Section 5 adds padding experiments for BBS and SHoC: dummy messages/leaves
   up to a bucket size, placed in different ways, and padded label ranks.
+  Section 6 runs the keyed padAndShuffle prototype (padAndShuffle.js) with
+  the padded shuffled label map, and checks holder/verifier index pairing.
 
   Usage: node leakage/LeakageDemo.js [--hash sha256|sha384] [--trials N]
 */
 import jsonld from 'jsonld'
 import { createHmac, randomBytes, randomInt } from 'node:crypto'
 import { localLoader } from '../lib/documentLoader.js'
+import {
+  padAndShuffle, paddedShuffledLabelMap, indexesForVerifier, pairWithIndexes
+} from './padAndShuffle.js'
 
 const args = process.argv.slice(2)
 const argValue = (name, dflt) => {
@@ -126,6 +131,7 @@ function shuffledLabelMap (labels, key) {
   const sorted = [...hm.values()].sort()
   return new Map([...hm].map(([l, h]) => [l, 'b' + sorted.indexOf(h)]))
 }
+const PADDED_LABELS = 16 // padded number of blank nodes for mode 'padded'
 const relabel = (q, map) => q.replace(/_:([A-Za-z0-9_-]+)/g, (m, l) => '_:' + map.get(l))
 
 /*
@@ -138,7 +144,11 @@ async function verifierView (doc, mode, key) {
   const all = [...new Set(quads.flatMap(labelsIn))]
   const map = mode === 'raw'
     ? new Map(all.map(l => [l, l]))
-    : mode === 'hmac' ? hmacLabelMap(all, key) : shuffledLabelMap(all, key)
+    : mode === 'hmac'
+      ? hmacLabelMap(all, key)
+      : mode === 'padded'
+        ? paddedShuffledLabelMap({ key, hash: HASH, labels: all, totalLabels: PADDED_LABELS })
+        : shuffledLabelMap(all, key)
   const tagged = quads.map(q => ({
     q: relabel(q, map),
     d: isDisclosed(q, nodes),
@@ -150,10 +160,13 @@ async function verifierView (doc, mode, key) {
   return {
     total: tagged.length,
     blankNodes: all.length,
-    indexes: disclosed.map(x => x.index),
+    indexes: disclosed.map(x => x.index), // in the full statement list
+    // What BBS and SHoC reveal: positions among the non-mandatory statements.
+    nmIndexes: tagged.filter(x => !x.m).map((x, i) => x.d ? i : -1).filter(i => i >= 0),
     quads: disclosed.map(x => x.quad),
     labels: [...nodes].map(n => map.get(n)).sort(),
-    list: tagged // the issuer's sorted statement list with flags
+    list: tagged, // the issuer's sorted statement list with flags
+    key
   }
 }
 
@@ -207,7 +220,7 @@ console.log(`Observed: derived view from variant A (secret year ${SECRET_YEAR}).
   'candidate year.')
 for (const [what, pick] of [
   ['labels only (SIC: label map)', v => v.labels.join()],
-  ['labels + absolute indexes (BBS / SHoC)', v => v.labels.join() + '|' + v.indexes.join()]
+  ['labels + absolute indexes (BBS / SHoC)', v => v.labels.join() + '|' + v.nmIndexes.join()]
 ]) {
   const target = pick(rawA)
   const matches = []
@@ -240,16 +253,16 @@ console.log('Total variation distance (TVD) between what a verifier observes for
 const observables = {
   raw: [
     ['labels (SIC)', v => v.labels.join()],
-    ['absolute indexes (BBS/SHoC)', v => v.indexes.join()]
+    ['absolute indexes (BBS/SHoC)', v => v.nmIndexes.join()]
   ],
   hmac: [
     ['labels (SIC)', v => v.labels.join()],
-    ['absolute indexes (BBS/SHoC)', v => v.indexes.join()]
+    ['absolute indexes (BBS/SHoC)', v => v.nmIndexes.join()]
   ],
   shuffled: [
     ['labels (b ranks)', v => v.labels.join()],
     ['max label rank', v => String(Math.max(...v.labels.map(l => parseInt(l.slice(1)))))],
-    ['absolute indexes (BBS/SHoC)', v => v.indexes.join()]
+    ['absolute indexes (BBS/SHoC)', v => v.nmIndexes.join()]
   ]
 }
 const views = {}
@@ -294,8 +307,9 @@ nothing beyond linkability.
     BBS   messages = the non-mandatory statements; the verifier learns the
           message count L (needed to verify; the proof also carries one
           32-byte scalar per undisclosed message) and the disclosed indexes.
-    SHoC  leaves = all statements; the verifier learns the signed leaf count,
-          the positions of disclosed (and mandatory) leaves, and the subtree
+    SHoC  leaves = the non-mandatory statements (DI MerkleizeSD; mandatory
+          statements are covered by mandatoryHash); the verifier learns the
+          signed leaf count, the disclosed leaf positions, and the subtree
           proof hashes (RFC 9162 tree shape, as in DI ComputeTreeShape).
   Padding adds dummy messages/leaves up to a bucket size. Placement:
     append      issuer's sorted order, dummies after the real items
@@ -339,10 +353,15 @@ function subtreeHashes (revealed, a, b) {
   let k = 1; while (k * 2 < b - a) k *= 2
   return subtreeHashes(revealed, a, a + k) + subtreeHashes(revealed, a + k, b)
 }
+// Both BBS messages and SHoC leaves are the non-mandatory statements.
+const signedItems = (approach, view) => view.list.filter(x => !x.m)
 function observe (approach, view, bucket, placement) {
-  const items = approach === 'BBS' ? view.list.filter(x => !x.m) : view.list
-  const arr = place(items, BUCKETS[bucket](items.length), placement)
-  const shown = arr.map(x => !x.dummy && (x.d || x.m))
+  const items = signedItems(approach, view)
+  return observeArrangement(approach, place(items, BUCKETS[bucket](items.length), placement))
+}
+// arr: the signed list in issuer order; items are {d, m} or {dummy: true}.
+function observeArrangement (approach, arr) {
+  const shown = arr.map(x => !x.dummy && x.d)
   const pos = []; shown.forEach((s, i) => { if (s) pos.push(i) })
   let adjacent = 0
   for (let i = 1; i < pos.length; i++) if (pos[i] === pos[i - 1] + 1) adjacent++
@@ -362,9 +381,8 @@ function observe (approach, view, bucket, placement) {
 
 console.log(`
 Mandatory statements (credential type, credentialSubject) are excluded from
-the BBS messages. BBS: A has ${views.shuffled.A[0].list.filter(x => !x.m).length} messages, C has ` +
-`${views.shuffled.C[0].list.filter(x => !x.m).length}; SHoC: A has ${views.shuffled.A[0].total} leaves, ` +
-`C has ${views.shuffled.C[0].total}.
+the BBS messages and the SHoC leaves: A has ${views.shuffled.A[0].list.filter(x => !x.m).length} and C has ` +
+`${views.shuffled.C[0].list.filter(x => !x.m).length}.
 Observables are summarized as scalar features (count, max/min disclosed
 position, adjacent disclosed pairs) so the TVD can be estimated from ${TRIALS}
 samples; TVD on a feature is a LOWER bound on the TVD of the full view.
@@ -417,14 +435,98 @@ for (const [name, f] of [['shuffled map, ranks 0..n-1', maxRank],
 console.log(`
 Reading section 5:
   * No padding: the count alone separates A from C (TVD 1).
-  * A bucket only helps if both credentials land in it: pow2 puts BBS A (16)
+  * A bucket only helps if both credentials land in it: pow2 puts A (16)
     and C (20) in different buckets, so the count still leaks.
   * Within a common bucket, appended dummies leave the disclosed positions
     bounded by the real count; interleaving reduces but does not remove the
     leak because the real statements keep their sorted, per-node contiguous
     order; only a full shuffle of real and dummy items hides the count.
-    A full shuffle means the verifier can no longer pair disclosed
-    statements with indexes by sorting, so the derived proof would need to
-    carry that order (about k·log2(k) bits for k disclosed statements).
+    After a full shuffle the verifier can no longer pair disclosed
+    statements with indexes by sorting both; the holder instead lists the
+    indexes in the verifier's sorted statement order, at no extra size
+    (section 6).
   * Padding statements does not hide the blank node count leaked by the
     shuffled label map's ranks; the ranks need their own padding.`)
+
+// ===================================================== 6. padAndShuffle
+hr('6. Keyed padAndShuffle prototype (padAndShuffle.js)')
+console.log(`
+Each trial: padded shuffled label map (ranks among ${PADDED_LABELS} slots), then
+padAndShuffle on the non-mandatory statements (BBS messages or SHoC
+leaves), with the order and dummy values derived from the HMAC key.
+"shuffle only" uses totalSize = the real count (no padding).
+`)
+const padded = {}
+for (const v of ['A', 'A2', 'B', 'C']) {
+  const doc = variants[v === 'A2' ? 'A' : v].doc
+  padded[v] = []
+  for (let t = 0; t < TRIALS; t++) padded[v].push(await verifierView(doc, 'padded', randomBytes(32)))
+}
+function arrange (approach, view, totalSizeOf) {
+  const items = signedItems(approach, view)
+  const byStatement = new Map(items.map(x => [x.q, x]))
+  const { items: out, positionOf } = padAndShuffle({
+    key: view.key,
+    hash: HASH,
+    statements: items.map(x => x.q),
+    totalSize: totalSizeOf(items.length)
+  })
+  const arr = out.map(it => 'statement' in it ? byStatement.get(it.statement) : { dummy: true })
+  return { arr, positionOf, revealed: items.filter(x => x.d).map(x => x.q) }
+}
+
+let checks = 0
+for (const approach of ['BBS', 'SHoC']) {
+  for (const view of padded.A.slice(0, 200).concat(padded.C.slice(0, 200))) {
+    const r1 = arrange(approach, view, n => Math.max(32, n))
+    const r2 = arrange(approach, view, n => Math.max(32, n))
+    // The holder recomputes the same order and dummies from the key.
+    if (JSON.stringify(r1.arr) !== JSON.stringify(r2.arr)) throw new Error('not deterministic')
+    // Holder lists indexes in the verifier's sorted order; verifier pairs them.
+    const indexes = indexesForVerifier(r1.positionOf, r1.revealed)
+    const paired = pairWithIndexes(r1.revealed, indexes)
+    for (const { index, statement } of paired) {
+      if (r1.arr[index].q !== statement) throw new Error('pairing failed')
+    }
+    for (let i = 1; i < paired.length; i++) {
+      if (paired[i].index <= paired[i - 1].index) throw new Error('not ascending')
+    }
+    checks++
+  }
+}
+console.log(`Checks passed on ${checks} arrangements: the holder recomputes the ` +
+  'same order and\ndummies from the key, and the verifier pairs every revealed ' +
+  'statement with its\nissuer position from indexes listed in sorted-statement order.\n')
+
+console.log(`${'approach / totalSize'.padEnd(34)}${'strongest feature'.padEnd(18)}` +
+  'A vs A′  A vs B   A vs C   size A / C (bytes)')
+for (const approach of ['BBS', 'SHoC']) {
+  for (const [label, totalSizeOf] of [['shuffle only', n => n], ['padded to 32', n => Math.max(32, n)]]) {
+    const obs = {}
+    for (const v of ['A', 'A2', 'B', 'C']) {
+      obs[v] = padded[v].map(view => observeArrangement(approach, arrange(approach, view, totalSizeOf).arr))
+    }
+    let best = null
+    for (const f of Object.keys(obs.A[0].features)) {
+      const a = obs.A.map(o => o.features[f])
+      const [floor, distB, dist] = ['A2', 'B', 'C'].map(v => tvd(a, obs[v].map(o => o.features[f])))
+      if (!best || dist - floor > best.dist - best.floor) best = { f, floor, distB, dist }
+    }
+    const avg = v => Math.round(obs[v].reduce((s, o) => s + o.bytes, 0) / obs[v].length)
+    console.log(`  ${(approach + ' / ' + label).padEnd(32)}${best.f.padEnd(18)}` +
+      `${best.floor.toFixed(3)}    ${best.distB.toFixed(3)}    ${best.dist.toFixed(3)}    ` +
+      `${avg('A')} / ${avg('C')}`)
+  }
+}
+{
+  const a = padded.A.map(maxRank)
+  const row = ['A2', 'B', 'C'].map(v => tvd(a, padded[v].map(maxRank)).toFixed(3))
+  console.log(`  ${'labels: max padded rank'.padEnd(50)}${row.join('    ')}`)
+}
+console.log(`
+Reading section 6:
+  * Shuffle only: a change of undisclosed values stays hidden (A vs B at the
+    floor) and the sorted-order effects (gaps, contiguity) are gone, but the
+    count still separates A from C (TVD 1); positions also stay below it.
+  * Padded to 32 with padded ranks: A, B and C are at the noise floor on every
+    feature, at the cost of a larger BBS proof and a larger SHoC subtree proof.`)
