@@ -29,6 +29,72 @@ The numbers below come from [`LeakageDemo.js`](LeakageDemo.js) in this folder.
   A full shuffle costs extra derived-proof bytes, and for SHoC it also
   removes the locality that keeps subtree proofs small.
 
+## Glossary
+
+**Statement.** Selective disclosure in Data Integrity works on a credential
+converted from JSON-LD into a list of simple statements (RDF quads) of the
+form *node, property, value*, for example "sail 3, size, 7.0". The holder
+discloses or withholds individual statements.
+
+**Node.** Each JSON object in the credential becomes a node, the thing
+statements are about. In the sail example (variant A) there are six nodes:
+the credential itself, the `credentialSubject` object, and the four sails.
+
+**Blank node and blank node label.** A JSON object without an `id` still
+needs a name so that its statements can refer to it. It gets a temporary name
+called a *blank node label*, such as `_:c14n3`. In typical credentials many
+of the objects, and often all of them, are blank nodes.
+
+**Canonicalization (RDFC-1.0) and canonical labels.** Canonicalization
+assigns the blank node labels `_:c14n0`, `_:c14n1`, … deterministically and
+sorts the statements, so that issuer and verifier get the same list. Which
+object gets which number is decided by hashing the object's content and its
+neighbours. As a result the canonical labels, and the statement order that
+follows from them, depend on all the data, including undisclosed data
+(section 3).
+
+**Label map.** To avoid revealing canonical labels, the issuer renames each
+blank node using an HMAC keyed by a secret that is shared with the holder but
+never with the verifier. The derived proof tells the verifier the issuer's
+names for the disclosed blank nodes.
+
+| Label map | How a node is renamed | Example | Used by |
+|---|---|---|---|
+| HMAC label map | The new name is the HMAC output itself | `_:u4YIOZn1MHES…` (long, random-looking) | `ecdsa-sd-2023`, `ecdsa-sd-2026` |
+| Shuffled label map | All HMAC outputs are computed and sorted; each node is named by its position in that sorted list | `_:b0`, `_:b1`, … `_:b5` | `bbs-2023`, SHoC |
+
+**Label rank.** The number after `b` in a shuffled-map label: the node's
+position in the sorted list of HMAC values. With *n* blank nodes the ranks
+are always exactly 0 through *n*−1, assigned in a random-looking way.
+Because the ranks are consecutive, they leak size. If a disclosed node is
+labelled `_:b6`, the credential has at least seven blank nodes, i.e., at
+least seven objects, whether disclosed or not. Variant A (six nodes) never
+produces a label above `b5`; variant C (seven nodes) can produce `b6`. The
+HMAC label map has no such problem, because its labels carry no counting
+information, but its long unique labels make presentations linkable.
+
+**Padded ranks.** A possible fix (section 5): assign each blank node a
+distinct number drawn at random from a larger fixed range, for example 0–15,
+instead of exactly 0 to *n*−1. A label such as `_:b12` then no longer implies
+at least 13 nodes.
+
+**Mandatory statement.** A statement the issuer requires to be disclosed in
+every presentation. In the demo these are the credential's type and its
+`credentialSubject` link.
+
+**SIC, SHoC, BBS.** The three selective disclosure approaches:
+* *SIC* (Sign Individual Claims, `ecdsa-sd-*`) signs each statement
+  separately.
+* *SHoC* (Salted Hashes of Claims) signs the root of a Merkle tree of salted
+  statement hashes; each statement is a *leaf*.
+* *BBS* (`bbs-2023`) signs all statements at once as BBS *messages*.
+
+**Verifier's view.** Everything the verifier receives in a presentation; see
+section 1.
+
+**TVD.** Total variation distance, the measure of leakage used here; see
+section 1.
+
 ## 1. What "information leakage" means here
 
 The intuitive notion is that *the verifier can infer something about a claim
