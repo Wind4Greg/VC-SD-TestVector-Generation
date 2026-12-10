@@ -60,12 +60,49 @@ How the two notions relate:
   item they did not show" is an inference about undisclosed data.
 * The verifier is assumed to know the credential's schema and context. This
   prior knowledge is what makes dictionary attacks possible.
-* To quantify leakage we use the **total variation distance** (TVD) between
-  the views produced by two credentials. With equal prior odds, the best
-  possible guess of which credential a presentation came from is right with
-  probability (1 + TVD)/2.
+* Leakage is quantified with the total variation distance (TVD), defined in
+  the next subsection.
 
-Two related but separate properties:
+### Measuring leakage: total variation distance (TVD)
+
+The **total variation distance** measures how different two probability
+distributions are. Here they are the distributions of what a verifier sees
+for credential A and for credential C:
+
+  TVD(P, Q) = ½ · Σₓ |P(x) − Q(x)|
+
+That is, for every possible observation x, take the gap between how often it
+occurs under A and how often under C, add up the gaps, and halve the total.
+
+* **0**: the distributions are identical, and nothing the verifier sees
+  helps it tell A from C.
+* **1**: the distributions never overlap, and every observation reveals
+  which credential it came from, as with an unpadded message count.
+
+TVD ties directly to guessing. If A and C are equally likely beforehand, the
+best possible strategy for guessing which one a presentation came from is
+right with probability (1 + TVD)/2:
+
+| TVD | Best guess accuracy |
+|---|---|
+| 0 | 50% (a coin flip) |
+| 0.28 (shuffled label ranks, A vs C) | 64% |
+| 0.82 (HMAC label map, absolute indexes, A vs C) | 91% |
+| 1 | 100% |
+
+The demo only has samples, not the exact probabilities, so it estimates TVD
+from observed frequencies. Two caveats follow:
+
+* **The estimate is above zero even for identical distributions.** The
+  tables therefore include an *A vs A′* column, which compares two
+  independent samples of A and shows the noise floor. A result is meaningful
+  only when it is clearly above that floor.
+* **In section 5 the estimates are lower bounds.** There the TVD is computed
+  on summary features of the view, such as the maximum disclosed position.
+  Summarizing can only discard information, so the TVD of the full view is at
+  least as large.
+
+### Related but separate properties
 
 * **Linkability**: telling whether two presentations come from the same
   credential. HMAC labels allow perfect linkage while leaking nothing about
