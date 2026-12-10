@@ -89,6 +89,44 @@ every presentation. In the demo these are the credential's type and its
   statement hashes; each statement is a *leaf*.
 * *BBS* (`bbs-2023`) signs all statements at once as BBS *messages*.
 
+**Absolute and relative indexes.** At signing time the issuer relabels the
+blank nodes, sorts all the statements, and numbers them 0, 1, 2, …. A
+statement's *absolute index* is its number in that complete list, which
+includes the statements the holder later withholds. A *relative index* is a
+statement's position among only the revealed statements. Which kind the
+verifier sees is set by the selective disclosure approach, not by the label
+map:
+
+| Approach | Indexes the verifier sees | Why |
+|---|---|---|
+| SIC | Relative only | Each statement has its own signature and is checked on its own. The derived proof marks the mandatory statements by their positions among the revealed ones. |
+| BBS | Absolute (BBS message indexes) | One signature covers the whole message list, and `ProofVerify` needs the slot each disclosed message came from. |
+| SHoC | Absolute (Merkle leaf positions) | The path from a leaf to the root encodes the leaf's position. |
+
+(BBS numbers only the non-mandatory statements, which go into the messages;
+the mandatory statements go into the BBS header. This changes nothing below.)
+
+Absolute indexes leak the amount of undisclosed data, whichever label map is
+used. Both label maps put the nodes in a random order. But each node's
+statements share its label, so they stay together in the sorted list. The
+verifier sees where the disclosed statements fall, and so can count the
+undisclosed statements that sort before or between them:
+
+* **Gaps.** The gap between two disclosed groups is the total size of the
+  undisclosed nodes sorted in between.
+* **Range.** An index of 18 or more cannot occur in a credential with 18
+  statements.
+* **Offsets inside a node.** The `credentialSubject` node's `:sails` links
+  are sorted by the labels of the sails they point to. So the disclosed
+  link's offset inside that node is the number of sails sorted before the
+  disclosed sail. The node's total length is the number of sails.
+
+Undisclosed data stays hidden only when it all sorts after the last disclosed
+statement. For variants A and C (section 2) the exact TVD of the absolute
+indexes is 17/21 ≈ 0.81 under either label map. In 81% of presentations of C
+the indexes could not have come from A. Relative indexes carry none of this
+information.
+
 **Verifier's view.** Everything the verifier receives in a presentation; see
 section 1.
 
@@ -153,7 +191,7 @@ right with probability (1 + TVD)/2:
 |---|---|
 | 0 | 50% (a coin flip) |
 | 0.28 (shuffled label ranks, A vs C) | 64% |
-| 0.82 (HMAC label map, absolute indexes, A vs C) | 91% |
+| 0.81 (absolute indexes as in BBS and SHoC, either label map, A vs C) | 90% |
 | 1 | 100% |
 
 The demo only has samples, not the exact probabilities, so it estimates TVD
@@ -235,18 +273,27 @@ hash happens to split the candidates.
 **With HMAC-based label maps** the verifier cannot recompute labels without
 the key, so the dictionary attack fails. Over 5000 fresh keys:
 
-| Labels / what the verifier observes | A vs A′ | A vs B | A vs C |
-|---|---|---|---|
-| HMAC map: absolute indexes | 0.089 | 0.079 | **0.815** |
-| Shuffled map: label ranks | 0.029 | 0.030 | **0.280** |
-| Shuffled map: absolute indexes | 0.074 | 0.083 | **0.809** |
+| What the verifier observes | Label map | Where it occurs | A vs A′ | A vs B | A vs C |
+|---|---|---|---|---|---|
+| Labels only | HMAC | SIC (`ecdsa-sd-*`) | n/a | n/a | n/a |
+| Labels only (ranks) | Shuffled | SIC with the shuffled map | 0.029 | 0.030 | **0.280** |
+| Absolute indexes | Shuffled | BBS, SHoC | 0.074 | 0.083 | **0.809** |
+| Absolute indexes | HMAC | none; a control | 0.089 | 0.079 | **0.815** |
 
-* A change of an undisclosed value is hidden: A vs B is at the noise floor.
-* A change in size is not hidden once absolute positions or label ranks are
-  visible.
-* The positions shift because the HMAC relabelling shuffles *nodes*, not
-  statements. The statements of one node stay contiguous, so positions
-  reflect how many statements the undisclosed nodes have.
+* **HMAC labels only.** No TVD is given. The labels are fresh random strings
+  for every key, so no two samples match, and the estimate is 1 even for
+  A vs A′. Their distribution is the same for every credential, so they leak
+  nothing about undisclosed data. They do make presentations of one
+  credential linkable.
+* **Undisclosed values.** A change of an undisclosed value is hidden in
+  every row: A vs B is at the noise floor.
+* **Size.** A change in size is not hidden once label ranks or absolute
+  indexes are visible.
+* **The two absolute-index rows match.** Both label maps put the nodes in a
+  uniformly random order, so the exact TVD is 17/21 ≈ 0.81 for both. The
+  leak comes from revealing absolute indexes, not from either label map (see
+  *Absolute and relative indexes* in the glossary). No cryptosuite pairs the
+  HMAC map with absolute indexes; the row is there to show this.
 
 ## 4. Credential size leakage by approach
 
