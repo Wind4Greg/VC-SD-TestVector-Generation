@@ -1,0 +1,327 @@
+# Information Leakage in Selective Disclosure: Labels, Order, and Size
+
+Draft analysis for [w3c/vc-data-integrity#386](https://github.com/w3c/vc-data-integrity/issues/386)
+("Add Information Leakage in the Selective Disclosure Case to Threat Model").
+The numbers below come from [`LeakageDemo.js`](LeakageDemo.js) in this folder.
+
+## Summary
+
+* The RDFC-1.0 canonical blank node labels and statement order depend on the
+  whole credential, including the parts that are not disclosed. If these
+  labels or positions are revealed, a verifier can tell credentials apart and
+  can sometimes narrow down undisclosed values with a dictionary attack.
+* Both HMAC-based label maps (the HMAC map in `ecdsa-sd-*`, the shuffled map
+  in `bbs-2023` and SHoC) hide changes to undisclosed *values*.
+* Neither label map hides the *amount* of undisclosed data. How much leaks
+  depends on the selective disclosure approach:
+  * SIC: nothing in the derived proof carries the statement count. With the
+    HMAC label map the blank node count is hidden as well.
+  * SHoC: the signed leaf count is revealed exactly.
+  * BBS: the message count is revealed exactly.
+  * Shuffled label map, in any approach: the label ranks reveal information
+    about the number of blank nodes.
+* Padding works only when:
+  * all the credentials being compared fall in the same bucket;
+  * the dummy items are mixed into the order *uniformly*, with real and
+    dummy items shuffled together. Appending dummies, or interleaving them
+    with real items that keep their sorted order, still leaks.
+  * the label ranks are padded separately.
+  A full shuffle costs extra derived-proof bytes, and for SHoC it also
+  removes the locality that keeps subtree proofs small.
+
+## 1. What "information leakage" means here
+
+The intuitive notion is that *the verifier can infer something about a claim
+that was not disclosed*. To make that testable we use the standard approach
+from the structured and searchable encryption literature, a **leakage
+profile**.
+
+* **Verifier's view**: everything the verifier receives in a presentation:
+  the revealed document, the derived proof (signatures, label map, indexes,
+  counts, hashes, …) and the sizes of all of these.
+* **Leakage profile** 𝓛: a function of the credential that states what the
+  approach is *allowed* to reveal beyond the disclosed and mandatory claims,
+  for example "the number of statements" or "nothing".
+* **Information leakage** is anything the verifier can learn about the
+  non-disclosed part of a credential beyond what follows from the disclosed
+  claims and 𝓛. This covers values, the existence of statements and their
+  number.
+* An approach **meets its leakage profile** if, for any two credentials with
+  the same disclosed claims and the same value of 𝓛, a verifier cannot
+  distinguish their presentations (*indistinguishability*). Equivalently,
+  the verifier's view can be simulated from the disclosed claims and 𝓛.
+
+How the two notions relate:
+
+* Indistinguishability implies "no inference". Any way of inferring an
+  undisclosed property gives a way to tell apart two credentials that differ
+  in that property.
+* The inference notion covers more than values. "This holder has another
+  item they did not show" is an inference about undisclosed data.
+* The verifier is assumed to know the credential's schema and context. This
+  prior knowledge is what makes dictionary attacks possible.
+* To quantify leakage we use the **total variation distance** (TVD) between
+  the views produced by two credentials. With equal prior odds, the best
+  possible guess of which credential a presentation came from is right with
+  probability (1 + TVD)/2.
+
+Two related but separate properties:
+
+* **Linkability**: telling whether two presentations come from the same
+  credential. HMAC labels allow perfect linkage while leaking nothing about
+  undisclosed content. SIC presentations are linkable through their
+  signatures in any case.
+* **Holder choice**: *which* claims the holder chooses to disclose can itself
+  say something. This lies outside the cryptosuites and is not analyzed here.
+
+## 2. The experiment
+
+The demo uses the windsurf-sail credential from the
+[vc-di-bbs data leakage section](https://w3c.github.io/vc-di-bbs/#selective-disclosure-and-data-leakage).
+The holder always discloses the same claims (the 7.0 and 7.8 sails). The
+credential type and `credentialSubject` statements are treated as mandatory.
+
+| Variant | Credential | Statements | Blank nodes |
+|---|---|---|---|
+| A | sails 5.5, 6.1, 7.0, 7.8; 6.1 sail year 2023 | 18 | 6 |
+| B | as A, but the undisclosed 6.1 sail year is 2022 | 18 | 6 |
+| C | as A, plus an undisclosed 4.7 sail | 22 | 7 |
+
+* **A vs B** asks whether a change of an undisclosed *value* leaks.
+* **A vs C** asks whether a change in the *amount* of undisclosed data leaks.
+* **A vs A′** compares two independent samples of A and gives the
+  sampling-noise floor.
+
+Each trial uses a fresh HMAC key, which models a fresh issuance. The runs
+below used 5000 trials per variant and SHA-256 unless stated otherwise.
+
+What the verifier sees depends on the approach:
+
+| Approach | Positions revealed | Counts revealed |
+|---|---|---|
+| SIC (`ecdsa-sd-*`) | only relative indexes of the mandatory statements among the revealed ones | none |
+| SHoC | absolute leaf positions of the disclosed and mandatory statements | signed leaf count |
+| BBS (`bbs-2023`) | absolute message indexes of the disclosed statements | message count |
+
+In every approach the verifier also receives the label map, i.e., the
+issuer's labels for the disclosed blank nodes.
+
+## 3. Canonical labels and order depend on the content
+
+This is stated in [RDF-CANON §6 Privacy Considerations](https://www.w3.org/TR/rdf-canon/#privacy-considerations):
+"the canonical labels and the sorted order of quads" correlate with the input
+dataset. That section leaves the post-processing to Data Integrity.
+
+**Raw labels (no cryptosuite uses these).** A and B produce the same
+disclosed claims but different views. The `credentialSubject` node is
+`_:c14n4` in A and `_:c14n5` in B. The disclosed `sails` link is at index 11
+in A and 14 in B.
+
+**Dictionary attack.** The secret is the 6.1 sail's year, 2023. The verifier
+recomputes the view for every candidate year from 2000 to 2026 and keeps the
+candidates that match:
+
+| RDFC hash | Label map only (SIC) | Labels and positions (BBS/SHoC) |
+|---|---|---|
+| SHA-256 | 8 of 27 years | 8 of 27 years |
+| SHA-384 | 22 of 27 years | 20 of 27 years |
+
+The leak is real but uneven. How much it narrows the value depends on how the
+hash happens to split the candidates.
+
+**With HMAC-based label maps** the verifier cannot recompute labels without
+the key, so the dictionary attack fails. Over 5000 fresh keys:
+
+| Labels / what the verifier observes | A vs A′ | A vs B | A vs C |
+|---|---|---|---|
+| HMAC map: absolute indexes | 0.089 | 0.079 | **0.815** |
+| Shuffled map: label ranks | 0.029 | 0.030 | **0.280** |
+| Shuffled map: absolute indexes | 0.074 | 0.083 | **0.809** |
+
+* A change of an undisclosed value is hidden: A vs B is at the noise floor.
+* A change in size is not hidden once absolute positions or label ranks are
+  visible.
+* The positions shift because the HMAC relabelling shuffles *nodes*, not
+  statements. The statements of one node stay contiguous, so positions
+  reflect how many statements the undisclosed nodes have.
+
+## 4. Credential size leakage by approach
+
+| Approach | Leakage profile 𝓛 beyond the disclosed and mandatory claims (unpadded) |
+|---|---|
+| SIC + HMAC label map | nothing found |
+| SIC + shuffled label map | blank node count (through the label ranks) |
+| SHoC + shuffled label map | exact statement count (signed leaf count), positions that depend on node sizes, blank node count |
+| BBS + shuffled label map | exact non-mandatory statement count (message count), positions that depend on node sizes, blank node count |
+| Raw RDFC labels | essentially arbitrary content (section 3) |
+
+Notes:
+
+* **SHoC.** Data Integrity requires the leaf count to be signed and sent,
+  because the verifier must not infer the tree size (see
+  [Merkle Tree Proofs](https://w3c.github.io/vc-data-integrity/#merkle-tree-proofs)).
+  The tree shape follows from that count.
+* **BBS.** The message count is inherent to the scheme. With the BLS12-381
+  ciphersuites the proof carries one 32-byte scalar per undisclosed message,
+  about 272 + 32·U bytes, where U is the number of undisclosed messages.
+  [CFRG-BBS](https://datatracker.ietf.org/doc/draft-irtf-cfrg-bbs-signatures/)
+  and vc-di-bbs recommend padding the number of messages.
+
+## 5. Padding experiments (BBS and SHoC)
+
+Dummy messages or leaves are added up to a bucket size and placed in one of
+three ways:
+
+* **append**: the issuer's sorted order, with the dummies after the real
+  items.
+* **interleave**: the issuer's sorted order, with the dummies at uniformly
+  random positions.
+* **shuffle**: real and dummy items together in a uniformly random, keyed
+  order.
+
+Buckets used:
+
+* **pow2**: the next power of two.
+* **fixed32**: a fixed size of 32.
+
+In this example BBS has 16 messages for A and 20 for C, and SHoC has 18
+leaves for A and 22 for C.
+
+The TVD is estimated on scalar features of the view (count, maximum and
+minimum disclosed position, and adjacent disclosed pairs), so it is a
+*lower bound* on how distinguishable the full view is. The table shows the
+strongest feature. The size column is the part of the derived proof that
+depends on undisclosed data:
+
+* BBS: 272 + 32·U bytes;
+* SHoC: subtree proof hashes × 32 bytes, excluding salts and the signature.
+
+| Approach / bucket / placement | Strongest feature | A vs A′ | A vs C | Size A / C (bytes) |
+|---|---|---|---|---|
+| BBS / none | count | 0.000 | **1.000** | 656 / 784 |
+| BBS / pow2 / any | count | 0.000 | **1.000** | 656 / 1168 |
+| BBS / fixed32 / append | max position | 0.027 | **0.578** | 1168 / 1168 |
+| BBS / fixed32 / interleave | adjacent pairs | 0.005 | **0.132** | 1168 / 1168 |
+| BBS / fixed32 / shuffle | (none above noise) | ≈ 0.02 | ≈ 0.02 | 1168 / 1168 |
+| SHoC / none | count | 0.000 | **1.000** | 183 / 208 |
+| SHoC / pow2 or fixed32 / append | max position | 0.029 | **0.740** | 223 / 240 |
+| SHoC / pow2 or fixed32 / interleave | adjacent pairs | 0.013 | **0.165** | 302 / 286 |
+| SHoC / pow2 or fixed32 / shuffle | (none above noise) | ≈ 0.02 | ≈ 0.03 | 371 / 370 |
+
+Label ranks (shuffled label map), maximum disclosed rank:
+
+| Ranks | A vs A′ | A vs C |
+|---|---|---|
+| ranks 0..n−1 (current shuffled map) | 0.015 | **0.293** |
+| padded: distinct random values in 0..15 | 0.026 | 0.027 |
+
+Observations:
+
+1. **Padding has to cover every credential that should look alike.** BBS
+   with power-of-two buckets puts A (16) and C (20) in different buckets, so
+   the count still separates them. A bucket is effectively part of 𝓛:
+   padding replaces "exact count" with "bucket", nothing more.
+2. **Where the dummies go matters.**
+   * *Appending* leaves the disclosed positions bounded by the real count.
+   * *Interleaving* still leaks, because the real statements keep their
+     sorted order and each node's statements stay together; the number of
+     adjacent disclosed positions gives this away.
+   * Only a *full shuffle* removes it. In theory, the disclosed positions are
+     then a uniformly random subset of the bucket, independent of the real
+     count, so they reveal only the bucket and the number disclosed.
+3. **A full shuffle has protocol consequences.**
+   * Today the verifier pairs the revealed statements with indexes by
+     sorting both, which works because the issuer's order is a sorted order.
+     After a shuffle the derived proof would have to carry the order of the
+     disclosed statements (about k·log₂k bits for k disclosed statements).
+   * For SHoC, a shuffle scatters the disclosed leaves across the tree. That
+     enlarges the subtree proof (about 220 → 370 bytes here), because
+     locality is what keeps Merkle proofs small.
+4. **Padding statements does not hide the blank node count.** The shuffled
+   label map's ranks need their own padding. Drawing distinct values from a
+   padded range, which is equivalent to adding dummy blank nodes before
+   ranking, removes this leak at the cost of slightly larger integers in the
+   compressed label map.
+5. **Cost.** BBS padding costs 32 bytes per dummy in *every* presentation
+   (656 → 1168 bytes for A here). SHoC padding is cheap unless it is combined
+   with a shuffle.
+6. **Which layer to pad at.** The experiment pads at the cryptographic layer
+   (dummy messages or leaves). Padding at the data layer (dummy claims in the
+   credential) would also change the blank node count and the canonical
+   form, and those dummies would have to be indistinguishable from real
+   claims under the schema the verifier knows.
+
+## 6. What the specifications say today
+
+| Specification | Status |
+|---|---|
+| RDF-CANON §6 | States that labels and order correlate with the input; defers the details to Data Integrity. |
+| vc-di-bbs, "Selective Disclosure and Data Leakage" | Explicit explanation with an example. Covers the HMAC mitigation, the trade-off of the shuffled map, the C(n, k) linkage argument, and BBS message-count padding. Informative. |
+| vc-data-integrity | Only implied: a note under `createHmacIdLabelMapFunction` refers to "minimizing unrevealed data leakage". SHoC "can leak information about the total number of signed claims". Privacy Considerations says nothing about labels, order, or padding, even though RDF-CANON points there. |
+| vc-di-ecdsa | Only informative test-vector prose ("to avoid potential information leakage from the blank node id ordering"). |
+| vc-di-quantum-resistant | No discussion of label or order leakage, or of size. |
+
+## 7. Suggestions and open questions for the group
+
+1. Add a leakage-profile framing to the Data Integrity threat model, and have
+   each selective disclosure approach state its 𝓛, unpadded and padded.
+2. Move the explanation of label and order leakage from vc-di-bbs into Data
+   Integrity, where RDF-CANON already points, and reference it from the
+   cryptosuites.
+3. SHoC: should padding of the leaf count be specified? If so, the dummies
+   need uniform placement, and the group must accept the cost in ordering
+   information and subtree proof size.
+4. BBS: if message-count padding is recommended, specify where the dummies
+   go. Appending them does not achieve the goal.
+5. Shuffled label map: consider padding the ranks.
+6. The label-map choice for each approach (HMAC map for SIC; shuffled map
+   for SHoC and BBS) matches these results. SIC loses nothing in linkability
+   by using the HMAC map, and gains the fact that the blank node count is
+   hidden.
+
+## 8. Limitations
+
+* One small credential and one disclosure choice. The numbers illustrate the
+  mechanisms; they do not measure real credentials.
+* The TVD on scalar features is a lower bound on distinguishability. An
+  "≈ noise" result is evidence, not a proof. The full-shuffle result is
+  supported by the argument in section 5, observation 2.
+* The verifier is the only adversary considered. A verifier colluding with
+  the issuer, timing, and transport sizes are out of scope.
+* The SHoC and BBS observables are modelled from the specifications rather
+  than produced with the real proof algorithms.
+
+## Reproducing
+
+From the repository root:
+
+```
+node leakage/LeakageDemo.js [--hash sha256|sha384] [--trials N]
+```
+
+A run takes about one second.
+
+## References
+
+* D. Fuller et al., "SoK: Cryptographically Protected Database Search,"
+  IEEE S&P 2017. https://arxiv.org/abs/1703.02014 (a readable taxonomy of
+  leakage)
+* M. Chase and S. Kamara, "Structured Encryption and Controlled Disclosure,"
+  ASIACRYPT 2010. https://eprint.iacr.org/2011/010 (leakage functions)
+* R. Curtmola, J. Garay, S. Kamara and R. Ostrovsky, "Searchable Symmetric
+  Encryption: Improved Definitions and Efficient Constructions," CCS 2006.
+  https://eprint.iacr.org/2006/210
+* D. Cash, P. Grubbs, J. Perry and T. Ristenpart, "Leakage-Abuse Attacks
+  Against Searchable Encryption," CCS 2015. https://eprint.iacr.org/2016/718
+  (allowed leakage combined with prior knowledge)
+* D. Boneh and V. Shoup, *A Graduate Course in Applied Cryptography*,
+  chapter 2. https://toc.cryptobook.us/ (semantic security, statistical
+  distance)
+* Y. Lindell, "How To Simulate It – A Tutorial on the Simulation Proof
+  Technique." https://eprint.iacr.org/2016/046
+* RDF Dataset Canonicalization, §6 Privacy Considerations.
+  https://www.w3.org/TR/rdf-canon/#privacy-considerations
+* Data Integrity BBS Cryptosuites, Selective Disclosure and Data Leakage.
+  https://w3c.github.io/vc-di-bbs/#selective-disclosure-and-data-leakage
+* The BBS Signature Scheme (CFRG draft), Privacy Considerations.
+  https://datatracker.ietf.org/doc/draft-irtf-cfrg-bbs-signatures/
