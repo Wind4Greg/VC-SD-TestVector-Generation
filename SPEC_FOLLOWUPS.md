@@ -12,7 +12,7 @@ This comes from w3c/vc-di-quantum-resistant#53, question 1. The reply on 2026-12
 | Item | Status | Next step |
 |---|---|---|
 | VC-DI: "Proof Encodings" section and the rename | PR w3c/vc-data-integrity#394 is open (branch `proof-encoding-base64url`) | Get it reviewed and merged |
-| QR spec: set `proofEncoding` to `base64url`, and describe `proofValue` with the new section | Branch `proof-encoding-base64url` in the local vc-di-quantum-resistant repo, uncommitted. ReSpec builds it. | Commit and push, then open the PR. It links to `VC-DATA-INTEGRITY-1.1#proof-encodings`, which only exists once #394 merges. |
+| QR spec: set `proofEncoding` to `base64url`, and describe `proofValue` with the new section | PR w3c/vc-di-quantum-resistant#66 is open (branch `proof-encoding-base64url`, c401ad0) | Merge after #394: its links point to `VC-DATA-INTEGRITY-1.1#proof-encodings`, which only exists once #394 merges |
 | Close vc-di-quantum-resistant#53 | Waiting | Close it once both PRs are merged, but first answer question 2 (below) |
 
 ## Unanswered questions and stale issues
