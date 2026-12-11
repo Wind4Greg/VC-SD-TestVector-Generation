@@ -1,6 +1,6 @@
 # Spec follow-ups (loose ends)
 
-Open items across the spec repositories that aren't tracked in [shoc/SPEC_ISSUES.md](shoc/SPEC_ISSUES.md) or [bbs/SPEC_ISSUES.md](bbs/SPEC_ISSUES.md). Last updated 2026-12-11.
+Open items across the spec repositories that aren't tracked in [shoc/SPEC_ISSUES.md](shoc/SPEC_ISSUES.md) or [bbs/SPEC_ISSUES.md](bbs/SPEC_ISSUES.md). Last updated 2026-12-11. Done: w3c/vc-data-integrity#390 closed 2026-12-11 (fixed by #392).
 
 ## proofEncoding: `base64` → `base64url`
 
@@ -15,10 +15,9 @@ This comes from w3c/vc-di-quantum-resistant#53, question 1. The reply on 2026-12
 | QR spec: set `proofEncoding` to `base64url`, and describe `proofValue` with the new section | PR w3c/vc-di-quantum-resistant#66 is open (branch `proof-encoding-base64url`, c401ad0) | Merge after #394: its links point to `VC-DATA-INTEGRITY-1.1#proof-encodings`, which only exists once #394 merges |
 | Close vc-di-quantum-resistant#53 | Waiting | Close it once both PRs are merged, but first answer question 2 (below) |
 
-## Unanswered questions and stale issues
+## Unanswered questions
 
 * **vc-di-quantum-resistant#53, question 2.** In the signed vectors, the issuer is a `did:key` starting `zDna…`, while `proof.verificationMethod` is the post-quantum `did:key:u…`. Is the difference intended? The 2026-12-07 reply only answered question 1. This is related to vc-di-quantum-resistant#56 (open): the bare-DID `verificationMethod` has no fragment, so it doesn't dereference to a verification method.
-* **w3c/vc-data-integrity#390** still shows as open. Its fix, #392 (the JCS `@context` flags), merged on 2026-12-04. Close it with a comment pointing to #392.
 
 ## Other
 
