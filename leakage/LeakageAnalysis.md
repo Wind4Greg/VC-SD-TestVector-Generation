@@ -876,7 +876,7 @@ From the repository root:
 node leakage/LeakageDemo.js [--hash sha256|sha384] [--trials N]
 ```
 
-A run takes about one second.
+A run with the default 5000 trials takes about 15–20 seconds; `--trials 1000` takes about 5.
 
 ## References
 
