@@ -22,14 +22,21 @@
   the padded shuffled label map, and checks holder/verifier index pairing.
   Section 7 shows that the sorted order of a multi-valued literal property
   leaks undisclosed values, and that the keyed shuffle removes the leak.
+  Section 8 measures how distinctive the disclosed indexes and labels are
+  as a fingerprint linking BBS presentations of one credential.
+  Section 9 tests a middle ground: nodes in sorted order, statements within
+  each node in keyed order (shuffleWithinNodes).
+  Section 10 tests a fixed-structure credential design: issuer-assigned IRIs
+  that are the same for every holder.
 
   Usage: node leakage/LeakageDemo.js [--hash sha256|sha384] [--trials N]
 */
 import jsonld from 'jsonld'
-import { createHmac, randomBytes, randomInt } from 'node:crypto'
+import { createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { localLoader } from '../lib/documentLoader.js'
 import {
-  padAndShuffle, paddedShuffledLabelMap, indexesForVerifier, pairWithIndexes
+  padAndShuffle, paddedShuffledLabelMap, indexesForVerifier, pairWithIndexes,
+  shuffleWithinNodes
 } from './padAndShuffle.js'
 
 const args = process.argv.slice(2)
@@ -90,7 +97,14 @@ async function canonize (doc) {
 }
 
 const labelsIn = q => [...q.matchAll(/_:([A-Za-z0-9_-]+)/g)].map(m => m[1])
-const subjectOf = q => q.startsWith('_:') ? q.slice(2, q.indexOf(' ')) : null
+// A node is named by its blank node label (without "_:") or by its IRI term
+// ("<...>", section 10).
+const nodeTerm = t => t.startsWith('_:') ? t.slice(2) : t.startsWith('<') ? t : null
+const subjectOf = q => nodeTerm(q.slice(0, q.indexOf(' ')))
+const objectOf = q => {
+  const m = q.match(/ (_:[A-Za-z0-9_-]+|<[^>]+>) \.\n?$/)
+  return m ? nodeTerm(m[1]) : null
+}
 
 // Disclose: the two larger sails' statements, the links to them, and the
 // credential type / credentialSubject statements (typically mandatory).
@@ -102,7 +116,10 @@ function disclosedNodes (quads) {
     }
   }
   for (const q of quads) {
-    if (q.includes('#sails>') && [...nodes].some(n => q.includes(`_:${n} .`))) {
+    if (q.includes('#name>') && q.includes(DISCLOSED_SKILL)) nodes.add(subjectOf(q))
+  }
+  for (const q of quads) {
+    if (q.includes('#sails>') && nodes.has(objectOf(q))) {
       nodes.add(subjectOf(q)) // the credentialSubject node
     }
   }
@@ -111,13 +128,18 @@ function disclosedNodes (quads) {
 function isDisclosed (q, nodes) {
   const s = subjectOf(q)
   if (s === null) return false
-  if (q.includes('#skills>')) return q.includes(DISCLOSED_SKILL)
-  if (q.includes('#sails>')) {
-    return labelsIn(q).every(l => nodes.has(l))
+  if (q.includes('#skills>')) {
+    // a literal value, or the link to a value wrapped in its own node
+    return q.includes(DISCLOSED_SKILL) || nodes.has(objectOf(q))
   }
+  if (q.includes('#sails>')) return nodes.has(s) && nodes.has(objectOf(q))
   return nodes.has(s) || q.includes('#credentialSubject>') ||
     q.includes('22-rdf-syntax-ns#type>')
 }
+
+// A label-independent key for a node: its statements with labels blanked.
+const nodeKey = (quads, n) => quads.filter(q => subjectOf(q) === n)
+  .map(q => q.replace(/_:[A-Za-z0-9_-]+/g, '_:x')).sort().join('')
 
 // The credential's own statements (type, credentialSubject) are mandatory.
 const isMandatory = q => q.includes('#credentialSubject>') ||
@@ -170,7 +192,11 @@ async function verifierView (doc, mode, key) {
     // What BBS and SHoC reveal: positions among the non-mandatory statements.
     nmIndexes: tagged.filter(x => !x.m).map((x, i) => x.d ? i : -1).filter(i => i >= 0),
     quads: disclosed.map(x => x.quad),
-    labels: [...nodes].map(n => map.get(n)).sort(),
+    labels: [...nodes].map(n => map.get(n) ?? n).sort(),
+    // Labels per disclosed node, in a fixed node order (the verifier knows
+    // which revealed node carries which label).
+    nodeLabels: [...nodes].sort((a, b) => nodeKey(quads, a) < nodeKey(quads, b) ? -1 : 1)
+      .map(n => map.get(n) ?? n),
     list: tagged, // the issuer's sorted statement list with flags
     key
   }
@@ -609,3 +635,248 @@ Reading section 7:
   * The keyed shuffle orders statements independently of their values, so
     X vs Y drops to the noise floor. SIC is not affected, because it reveals
     no absolute indexes.`)
+
+// ===================================================== 8. fingerprint
+/*
+  In BBS the order of the messages is fixed when the credential is signed,
+  so every presentation of a credential that discloses the same claims shows
+  the same indexes (and the same labels). That pattern is a fingerprint that
+  can link presentations. Its strength is measured over independent
+  issuances of the same credential shape (variant A) by the collision
+  probability p: the chance that two different credentials show the same
+  fingerprint. 1/p is the effective number of equally likely fingerprints;
+  the larger it is, the easier it is to link presentations of one
+  credential. p is estimated without bias from the number of equal pairs.
+*/
+hr('8. Linkability: how distinctive is the BBS disclosure fingerprint?')
+function collision (xs) {
+  const counts = xs.reduce((m, x) => m.set(x, (m.get(x) || 0) + 1), new Map())
+  let pairs = 0
+  for (const c of counts.values()) pairs += c * (c - 1) / 2
+  const total = xs.length * (xs.length - 1) / 2
+  return { p: pairs / total, total, distinct: counts.size }
+}
+function choose (n, k) {
+  let r = 1
+  for (let i = 1; i <= k; i++) r = r * (n - k + i) / i
+  return r
+}
+const k = views.shuffled.A[0].nmIndexes.length
+const nA = signedItems('BBS', views.shuffled.A[0]).length
+console.log(`
+Variant A, disclosing the 7.8 sail: k = ${k} disclosed messages out of ` +
+`${nA}.
+Fingerprint = disclosed message indexes, optionally with the label of each
+disclosed blank node. ${TRIALS} independent issuances per row.
+"effective set" = 1/p, where p is the probability that two issuances show
+the same fingerprint; "uniform" = C(N, k), the effective set if the indexes
+were uniformly random among N messages.
+`)
+const fpRows = [
+  ['sorted order, shuffled map (today)', views.shuffled.A,
+    v => v.nmIndexes.join(), null],
+  ['padAndShuffle, no padding', views.shuffled.A,
+    v => positionsOf(arrange('BBS', v, n => n).arr), nA],
+  ['padAndShuffle to 32, padded ranks', padded.A,
+    v => positionsOf(arrange('BBS', v, n => Math.max(32, n)).arr), Math.max(32, nA)]
+]
+console.log(`${'order of the BBS messages'.padEnd(38)}${'fingerprint'.padEnd(18)}` +
+  `${'distinct'.padStart(8)}${'equal pairs'.padStart(12)}${'effective set'.padStart(15)}` +
+  `${'bits'.padStart(7)}${'uniform'.padStart(10)}`)
+for (const [label, list, idx, N] of fpRows) {
+  for (const [what, f] of [['indexes', idx], ['indexes + labels', v => idx(v) + '|' + v.nodeLabels.join()]]) {
+    const c = collision(list.map(f))
+    const set = c.p > 0 ? (1 / c.p) : null
+    const setText = set ? Math.round(set).toString() : `> ${c.total}`
+    const bits = set ? Math.log2(set).toFixed(1) : `> ${Math.log2(c.total).toFixed(1)}`
+    const uniform = N && what === 'indexes' ? String(choose(N, k)) : ''
+    const pairs = String(Math.round(c.p * c.total))
+    console.log(`  ${label.padEnd(36)}${what.padEnd(18)}${String(c.distinct).padStart(8)}` +
+      `${pairs.padStart(12)}${setText.padStart(15)}${bits.padStart(7)}${uniform.padStart(10)}`)
+  }
+}
+console.log(`
+Reading section 8:
+  * Today's sorted order already gives a fingerprint, because the shuffled
+    label map puts the nodes in a random order.
+  * A statement-level shuffle makes the indexes uniform over C(N, k), which
+    is the most distinctive they can be; padding raises N and so the
+    fingerprint further. Hiding undisclosed data and unlinkability pull in
+    opposite directions for BBS.
+  * The labels add to the fingerprint; padded ranks add more than plain ranks.
+  * Rows with few equal pairs are rough estimates; raise --trials to tighten
+    them. The fingerprint here varies only with the issuance key; differing
+    credential content would make it more distinctive, not less.
+  * The fingerprint only links presentations that disclose the same claims
+    from the same credential; it says nothing about undisclosed content.`)
+
+// ===================================================== 9. within-node order
+hr('9. Middle ground: keyed order within nodes (shuffleWithinNodes)')
+function withinNodeArrangement (view) {
+  const items = signedItems('BBS', view)
+  const byStatement = new Map(items.map(x => [x.q, x]))
+  return shuffleWithinNodes({ key: view.key, hash: HASH, statements: items.map(x => x.q) })
+    .map(q => byStatement.get(q))
+}
+const orders = [
+  ['sorted (today)', view => signedItems('BBS', view)],
+  ['within-node keyed order', withinNodeArrangement],
+  ['full shuffle, no padding', view => arrange('BBS', view, n => n).arr]
+]
+console.log(`
+Nodes keep their sorted (label-rank) order and stay contiguous; only the
+order of statements inside a node is keyed. Shuffled label map throughout.
+Columns: TVD (all disclosed positions / max position) for X vs X′ (noise
+floor) and X vs Y (literal leak); TVD of all positions for A vs C (size);
+and the fingerprint effective set (indexes + labels) for A and for X.
+`)
+console.log(`${'order of the BBS messages'.padEnd(28)}${'X vs X′'.padStart(13)}${'X vs Y'.padStart(13)}` +
+  `${'A vs C'.padStart(8)}${'fingerprint A'.padStart(15)}${'fingerprint X'.padStart(15)}`)
+for (const [label, toArr] of orders) {
+  const pos = (list, n) => list.slice(0, n).map(v => positionsOf(toArr(v)))
+  const maxPos = (list) => list.map(v => observeArrangement('BBS', toArr(v)).features['max position'])
+  const litAll = tvd(pos(lit.X), pos(lit.Y))
+  const litFloor = tvd(pos(lit.X), pos(lit.X2))
+  const litMax = tvd(maxPos(lit.X), maxPos(lit.Y))
+  const litMaxFloor = tvd(maxPos(lit.X), maxPos(lit.X2))
+  const sizeAll = tvd(pos(views.shuffled.A), pos(views.shuffled.C))
+  const fp = list => {
+    const c = collision(list.map(v => positionsOf(toArr(v)) + '|' + v.nodeLabels.join()))
+    return c.p > 0 ? String(Math.round(1 / c.p)) : `> ${c.total}`
+  }
+  const pair = (a, b) => `${a.toFixed(2)} / ${b.toFixed(2)}`
+  console.log(`  ${label.padEnd(26)}${pair(litFloor, litMaxFloor).padStart(13)}` +
+    `${pair(litAll, litMax).padStart(13)}${sizeAll.toFixed(2).padStart(8)}` +
+    `${fp(views.shuffled.A).padStart(15)}${fp(lit.X).padStart(15)}`)
+}
+
+// Data-design alternative, no algorithm change: wrap each value in an object,
+// so each skill is its own blank node, ordered by the shuffled label ranks.
+const wrapped = {}
+for (const v of ['X', 'X2', 'Y']) {
+  const skills = literalVariants[v === 'X2' ? 'X' : v].skills.map(name => ({ name }))
+  const doc = vc(sails4, { skills })
+  wrapped[v] = []
+  for (let t = 0; t < TRIALS; t++) wrapped[v].push(await verifierView(doc, 'shuffled', randomBytes(32)))
+}
+{
+  const toArr = view => signedItems('BBS', view)
+  const pos = list => list.map(v => positionsOf(toArr(v)))
+  const maxPos = list => list.map(v => observeArrangement('BBS', toArr(v)).features['max position'])
+  const pair = (a, b) => `${a.toFixed(2)} / ${b.toFixed(2)}`
+  const c = collision(wrapped.X.map(v => positionsOf(toArr(v)) + '|' + v.nodeLabels.join()))
+  console.log(`  ${'sorted, skills as objects'.padEnd(26)}` +
+    `${pair(tvd(pos(wrapped.X), pos(wrapped.X2)), tvd(maxPos(wrapped.X), maxPos(wrapped.X2))).padStart(13)}` +
+    `${pair(tvd(pos(wrapped.X), pos(wrapped.Y)), tvd(maxPos(wrapped.X), maxPos(wrapped.Y))).padStart(13)}` +
+    `${'—'.padStart(8)}${'—'.padStart(15)}${String(Math.round(1 / c.p)).padStart(15)}`)
+  console.log(`
+  (Skills as objects: ${signedItems('BBS', wrapped.X[0]).length} BBS messages ` +
+    `instead of ${signedItems('BBS', lit.X[0]).length}; ${wrapped.X[0].nmIndexes.length} disclosed.)`)
+}
+console.log(`
+Reading section 9:
+  * Any keyed order inside a node removes the literal-order leak, but it also
+    makes the disclosed statements' offsets inside their node independent of
+    the label ranks, which grows the fingerprint (here about 4x for A and 20x
+    for X). Less than a full shuffle, but still more linkable than today.
+  * Neither keyed order hides size unless padding is added.
+  * Wrapping each value in an object needs no algorithm change and also
+    removes the literal leak: each value becomes a blank node ordered by the
+    shuffled label map. But the disclosed value's node then has a random
+    rank too, so the fingerprint grows even more (about 50x for X here).
+  * Every fix here hides undisclosed content by making disclosed positions
+    depend on per-issuance randomness instead of content, and per-issuance
+    randomness is what the fingerprint is made of. Only an order fixed by
+    the credential's schema, the same for every holder, avoids both.
+  * Keyed orders need the verifier to pair indexes with statements
+    explicitly (indexesForVerifier/pairWithIndexes).`)
+
+// ===================================================== 10. fixed structure
+/*
+  Credential design instead of algorithm changes. RDFC discards blank node
+  labels written in the input, but objects with an `id` become named nodes
+  whose IRIs the issuer chooses. If every holder's credential uses the same
+  IRIs in the same slots, statements about those nodes sort the same way for
+  everyone. Requirements tested here: the IRIs are common to all holders, the
+  slot assignment does not depend on undisclosed values, and the number of
+  slots is fixed.
+*/
+hr('10. Credential design: fixed structure with issuer-assigned IRIs')
+const withIds = (items, prefix) => items.map((x, i) => ({ id: `urn:example:${prefix}:${i}`, ...x }))
+const fixedSails = (year61, extra = []) =>
+  withIds([sail(5.5, 'Kihei', 2023), sixOne(year61), ...extra, ...disclosedSails], 'sail')
+const skillsAlpha = names => withIds([...names].sort().map(name => ({ name })), 'skill')
+// A value-independent slot rule: here "slalom" is slot 0 in both credentials,
+// as if the schema assigned slots by something other than the value.
+const skillsFixed = names => withIds(['slalom', ...names.filter(n => n !== 'slalom')]
+  .map(name => ({ name })), 'skill')
+const fixedVariants = {
+  FA: { desc: 'A with sail IRIs urn:example:sail:0..3', doc: vc(fixedSails(SECRET_YEAR)) },
+  FB: { desc: 'FA, undisclosed 6.1 sail year 2022', doc: vc(fixedSails(2022)) },
+  FC: { desc: 'FA plus an undisclosed sail (5 slots)', doc: vc(fixedSails(SECRET_YEAR, [sail(4.7, 'Kihei', 2021)])) },
+  XA: { desc: 'X skills as IRI nodes, slots in alphabetical order', doc: vc(fixedSails(SECRET_YEAR), { skills: skillsAlpha(literalVariants.X.skills) }) },
+  YA: { desc: 'Y skills as IRI nodes, slots in alphabetical order', doc: vc(fixedSails(SECRET_YEAR), { skills: skillsAlpha(literalVariants.Y.skills) }) },
+  XF: { desc: 'X skills as IRI nodes, value-independent slots', doc: vc(fixedSails(SECRET_YEAR), { skills: skillsFixed(literalVariants.X.skills) }) },
+  YF: { desc: 'Y skills as IRI nodes, value-independent slots', doc: vc(fixedSails(SECRET_YEAR), { skills: skillsFixed(literalVariants.Y.skills) }) }
+}
+const fixedViews = {}
+for (const [name, v] of Object.entries(fixedVariants)) {
+  fixedViews[name] = []
+  for (let t = 0; t < TRIALS; t++) fixedViews[name].push(await verifierView(v.doc, 'shuffled', randomBytes(32)))
+}
+fixedViews.FA2 = []
+for (let t = 0; t < TRIALS; t++) {
+  fixedViews.FA2.push(await verifierView(fixedVariants.FA.doc, 'shuffled', randomBytes(32)))
+}
+// Unique per-credential IRIs (urn:uuid), for contrast: a fresh credential per trial.
+const UUID_TRIALS = Math.min(TRIALS, 1000)
+const uuidViews = []
+for (let t = 0; t < UUID_TRIALS; t++) {
+  const sails = [sail(5.5, 'Kihei', 2023), sixOne(SECRET_YEAR), ...disclosedSails]
+    .map(x => ({ id: `urn:uuid:${randomUUID()}`, ...x }))
+  uuidViews.push(await verifierView(vc(sails), 'shuffled', randomBytes(32)))
+}
+// BBS view: disclosed message indexes (sorted order, today) and the labels or
+// IRIs of the disclosed nodes, which the verifier sees in the revealed data.
+const bbsView = v => v.nmIndexes.join() + '|' + v.nodeLabels.join()
+const effective = list => {
+  const c = collision(list.map(bbsView))
+  return c.p > 0 ? String(Math.round(1 / c.p)) : `> ${c.total}`
+}
+console.log(`
+Sorted order and shuffled label map, as in BBS today. The verifier sees the
+disclosed indexes plus the labels or IRIs of the disclosed nodes.
+`)
+for (const [name, v] of Object.entries(fixedVariants)) {
+  const view = fixedViews[name][0]
+  console.log(`  ${name}: ${v.desc}; disclosed nodes ${view.nodeLabels.join(' ')}`)
+}
+console.log(`\n${'comparison'.padEnd(52)}${'TVD'.padStart(7)}`)
+for (const [label, a, b] of [
+  ['FA vs FA′ (noise floor)', 'FA', 'FA2'],
+  ['FA vs FB (undisclosed value changed)', 'FA', 'FB'],
+  ['FA vs FC (one more undisclosed sail)', 'FA', 'FC'],
+  ['XA vs YA (skills, alphabetical slots)', 'XA', 'YA'],
+  ['XF vs YF (skills, value-independent slots)', 'XF', 'YF']
+]) {
+  console.log(`  ${label.padEnd(50)}${tvd(fixedViews[a].map(bbsView), fixedViews[b].map(bbsView)).toFixed(3).padStart(7)}`)
+}
+console.log(`\n${'fingerprint (indexes + labels/IRIs)'.padEnd(52)}${'effective set'.padStart(14)}`)
+for (const [label, list] of [
+  ['A, blank nodes (today, section 8)', views.shuffled.A],
+  ['FA, common IRIs', fixedViews.FA],
+  ['XF, common IRIs incl. skills', fixedViews.XF],
+  [`unique IRIs (urn:uuid), ${UUID_TRIALS} credentials`, uuidViews]
+]) {
+  console.log(`  ${label.padEnd(50)}${effective(list).padStart(14)}`)
+}
+console.log(`
+Reading section 10:
+  * Common issuer-assigned IRIs fix the order: an undisclosed value change is
+    invisible, and the fingerprint drops to the few remaining blank nodes
+    (here only the credentialSubject node's rank).
+  * The number of slots must be fixed: an extra sail moves the disclosed
+    sail to another slot, and its IRI and positions show that.
+  * Slots must not depend on undisclosed values: alphabetical slots put the
+    disclosed skill's rank in its IRI, which is the literal leak again.
+  * IRIs unique to a credential (urn:uuid) make every presentation linkable.`)

@@ -38,6 +38,19 @@ The numbers below come from [`LeakageDemo.js`](LeakageDemo.js) in this folder.
   conditions. With it, the example credentials are indistinguishable to the
   verifier. It fits into the existing Data Integrity and bbs-2023 algorithms
   as a few added steps (section 6).
+* For BBS, hiding undisclosed data and unlinkability pull in opposite
+  directions. The disclosed indexes and labels are fixed at issuance, so
+  they form a fingerprint that links presentations of one credential.
+  * Every algorithmic mitigation tested makes that fingerprint more
+    distinctive: a full shuffle (about 1 000×), a keyed order within nodes
+    (4–20×), and wrapping values in objects (about 50×).
+  * None of these is suitable as a mandatory part of BBS (section 7).
+  * SHoC presentations are linkable anyway, so the shuffle costs SHoC
+    nothing in linkability.
+* Careful credential design can give BBS both properties: issuer-assigned
+  IRIs that are the same for every holder, a fixed number of slots, and
+  slots that do not depend on undisclosed values. In the example this hides
+  undisclosed values and cuts the fingerprint from 48 to 2 (section 8).
 
 ## Glossary
 
@@ -140,6 +153,19 @@ is about 0.67 under either label map (estimated from 20000 samples). If no
 statement were mandatory, so that all 18 or 22 statements were indexed, it
 would be exactly 17/21 ≈ 0.81. Relative indexes carry none of this
 information.
+
+**Named node and IRI.** A JSON object with an `id` becomes a *named node*,
+identified by that IRI (for example `urn:example:sail:3`) rather than by a
+blank node label. Canonicalization keeps IRIs as they are, so the issuer
+controls them. Blank node labels written in the input (`"id": "_:s0"`) are
+discarded and relabelled, so they cannot be used to fix the order.
+
+**Fingerprint.** In BBS the message order is fixed when the credential is
+signed, so every presentation of one credential that discloses the same
+claims shows the same indexes and labels. That pattern can link the
+presentations. Its strength is measured by how many equally likely
+patterns there are across issuances: the more there are, the more
+distinctive each one is.
 
 **Verifier's view.** Everything the verifier receives in a presentation; see
 section 1.
@@ -362,8 +388,10 @@ the same size and a label map is in use.
   of their values, which removes the leak (section 6), even without padding.
 * **Approaches not affected.** SIC reveals no absolute indexes, so it is not
   affected.
-* **Named nodes.** Using IRIs instead of blank nodes does not help either,
-  because the leak does not involve labels.
+* **Named nodes.** Giving the node that holds the property an IRI does not
+  help, because the leak does not involve labels. Giving each *value* its
+  own IRI-identified object, in slots that do not depend on the values,
+  does help (section 8).
 
 ## 4. Credential size leakage by approach
 
@@ -591,8 +619,132 @@ or counts, and its HMAC label map carries no ranks.
 * **Size versus ordering.** Whether to shuffle without padding: it removes
   the leaks that come from sorted order, including the multi-valued literal
   leak, at almost no cost, but SHoC subtree proofs still grow.
+* **BBS unlinkability.** For BBS a shuffle makes the disclosure fingerprint
+  far more distinctive (section 7). It fits SHoC, whose presentations are
+  linkable anyway, but it should not be mandatory for BBS.
 
-## 7. What the specifications say today
+## 7. Unlinkability: the BBS disclosure fingerprint
+
+BBS is meant to make presentations unlinkable. But the message order is
+fixed when the credential is signed, so every presentation of a credential
+that discloses the same claims shows the same disclosed indexes and the
+same labels. That pattern is a fingerprint. vc-di-bbs discusses it as the
+C(n, k) linkage argument.
+
+Section 8 of the demo measures how distinctive the fingerprint is across
+independent issuances of the same credential shape (variant A, disclosing
+the 7.8 sail: 4 of 16 messages). The measure is the collision probability
+*p*, the chance that two issuances show the same fingerprint. *1/p* is the
+effective number of equally likely fingerprints; the larger it is, the
+easier it is to link presentations. *p* is estimated without bias from the
+number of equal pairs.
+
+| Order of the BBS messages | Fingerprint | Effective set | Bits | Uniform C(N, k) |
+|---|---|---|---|---|
+| Sorted order, shuffled label map (today) | indexes | 20 | 4.3 | |
+| | indexes + labels | 48 | 5.6 | |
+| `padAndShuffle`, no padding | indexes | 1 825 | 10.8 | 1 820 |
+| | indexes + labels | 57 066 | 15.8 | |
+| `padAndShuffle` to 32, padded ranks | indexes | 36 975 | 15.2 | 35 960 |
+| | indexes + labels | ≈ 8.7 million | ≈ 23 | |
+
+The last value comes from a run with 20 000 issuances. It agrees with
+C(32, 4) × 16 × 15 ≈ 8.6 million, the number of index sets times the
+possible padded ranks of the two disclosed blank nodes.
+
+* **Today.** The shuffled label map randomizes only the *node* order, and
+  each node's statements stay together, so only a few dozen patterns occur.
+* **A statement-level shuffle** spreads the indexes uniformly over
+  C(N, k), the most distinctive they can be. Padding and padded ranks
+  enlarge the space further.
+
+### Orders in between
+
+Section 9 of the demo tests two ways to remove the multi-valued literal leak
+(section 3) while staying closer to today's order. Credential X lists its
+skills as literals; the wrapped version gives each skill its own object.
+
+| Order of the BBS messages | X vs X′ | X vs Y (literal leak) | A vs C (size) | Fingerprint A | Fingerprint X |
+|---|---|---|---|---|---|
+| Sorted (today) | 0.03 | **1.00** | 0.65 | 48 | 48 |
+| Keyed order within each node (`shuffleWithinNodes`) | 0.14 | 0.15 | 0.66 | 181 | 949 |
+| Full shuffle, no padding | 0.70 | 0.70 | 0.70 | 57 066 | 328 882 |
+| Sorted, each skill wrapped in an object | 0.23 | 0.24 | — | — | 2 315 |
+
+The TVDs are on all disclosed positions, and X vs X′ is the noise floor for
+each row.
+
+* **Keyed order within each node.** Nodes keep their sorted order and stay
+  together; only the statements inside a node are ordered by an HMAC. This
+  removes the literal leak, but the disclosed statements' offsets inside
+  their node become independent random values, which grows the fingerprint
+  (about 4× for A and 20× for X).
+* **Wrapping each value in an object** (`{"name": "slalom"}`) needs no
+  algorithm change and also removes the literal leak. But the disclosed
+  value's node then gets a random rank too, so the fingerprint grows about
+  50× for X.
+* **Neither changes the size leak.**
+
+The pattern behind all these results: each mitigation hides undisclosed
+content by making the disclosed positions depend on per-issuance randomness
+instead of on content. Per-issuance randomness is exactly what a
+fingerprint is made of. Today's shuffled label map already makes this trade
+at the node level.
+
+## 8. Credential design for unlinkability
+
+BBS can have both properties only if the disclosed positions and labels
+are *the same for every holder*. That is a matter of credential design, not
+of the cryptosuite. Canonicalization keeps IRIs as they are. If every
+holder's credential uses the same issuer-assigned IRIs in the same slots,
+the statements about those nodes sort the same way for everyone. Blank node
+labels written in the input do not help, because canonicalization discards
+them.
+
+Section 10 of the demo gives each sail an IRI (`urn:example:sail:0` …
+`urn:example:sail:3`) and, in some variants, each skill too. It uses
+today's sorted order and shuffled label map.
+
+| Comparison | TVD |
+|---|---|
+| FA vs FA′ (noise floor) | 0.002 |
+| FA vs FB: an undisclosed value changes | 0.017 |
+| FA vs FC: one more undisclosed sail (5 slots instead of 4) | **1.000** |
+| Skills X vs Y, slots assigned in alphabetical order | **1.000** |
+| Skills X vs Y, slots that do not depend on the values | 0.001 |
+
+| Fingerprint (indexes + labels or IRIs) | Effective set |
+|---|---|
+| A, blank nodes (today) | 48 |
+| FA, common IRIs | 2 |
+| FA with skills, common IRIs | 2 |
+| Unique IRIs (`urn:uuid:…`), 1 000 credentials | > 499 500 (every one distinct) |
+
+The remaining fingerprint of 2 is the rank of the one remaining blank node,
+the `credentialSubject` object.
+
+Design rules this suggests for credentials that need BBS unlinkability:
+
+1. **Use issuer-assigned IRIs that are the same for every holder** for the
+   objects that might be disclosed. IRIs unique to a credential, such as
+   `urn:uuid:…`, make every presentation linkable.
+2. **Fix the number of slots.** An extra item moves the disclosed item to
+   another slot, and both its IRI and its positions show it. Credentials
+   with fewer items need dummy entries, which is padding at the data layer.
+3. **Assign slots independently of undisclosed values.** Slots in
+   alphabetical order put the disclosed value's rank into its IRI, which is
+   the literal leak again.
+4. **Avoid multi-valued literal properties** whose values may be disclosed
+   one at a time. Use one slot (an IRI-identified object) per value
+   instead.
+5. **Keep the remaining blank nodes few**, because their ranks are part of
+   the fingerprint.
+
+These rules come from one small example. They show what has to hold, not
+that it is easy: fixed slots suit credentials with a regular structure
+better than free-form ones.
+
+## 9. What the specifications say today
 
 | Specification | Status |
 |---|---|
@@ -602,26 +754,30 @@ or counts, and its HMAC label map carries no ranks.
 | vc-di-ecdsa | Only informative test-vector prose ("to avoid potential information leakage from the blank node id ordering"). |
 | vc-di-quantum-resistant | No discussion of label or order leakage, or of size. |
 
-## 8. Suggestions and open questions for the group
+## 10. Suggestions and open questions for the group
 
 1. Add a leakage-profile framing to the Data Integrity threat model, and have
    each selective disclosure approach state its 𝓛, unpadded and padded.
 2. Move the explanation of label and order leakage from vc-di-bbs into Data
    Integrity, where RDF-CANON already points, and reference it from the
    cryptosuites.
-3. SHoC and BBS: consider a shared keyed padding shuffle such as the
-   prototype in section 6, with an issuer-chosen total size. Appending
-   dummies does not achieve the goal, and dummies interleaved with real
-   statements that keep their sorted order still leak. A shuffle is worth
-   having even without padding, because sorted order leaks undisclosed
-   literal values (section 3).
-4. Shuffled label map: consider padding the ranks (section 6).
-5. The label-map choice for each approach (HMAC map for SIC; shuffled map
+3. SHoC: consider the keyed shuffle from section 6, with optional padding
+   to an issuer-chosen total size. SHoC is not yet standardized, so this
+   breaks nothing, and SHoC presentations are linkable anyway.
+4. BBS: make no ordering change mandatory. Every mitigation tested makes the
+   disclosure fingerprint more distinctive (section 7). Instead:
+   * document the size and literal-order leaks and the trade-off in the
+     privacy considerations;
+   * give credential design guidance for unlinkability (section 8).
+5. Appending dummies does not hide the count, and dummies interleaved with
+   statements that keep their sorted order still leak; any padding needs a
+   full shuffle.
+6. The label-map choice for each approach (HMAC map for SIC; shuffled map
    for SHoC and BBS) matches these results. SIC loses nothing in linkability
    by using the HMAC map, and gains the fact that the blank node count is
-   hidden.
+   hidden. None of the suggestions above adds a label map.
 
-## 9. Limitations
+## 11. Limitations
 
 * One small credential and one disclosure choice. The numbers illustrate the
   mechanisms; they do not measure real credentials.
@@ -633,6 +789,11 @@ or counts, and its HMAC label map carries no ranks.
 * The SHoC and BBS observables are modelled from the specifications rather
   than produced with the real proof algorithms. The `padAndShuffle`
   prototype has not been integrated with real BBS or SHoC implementations.
+* The fingerprint measurements vary only the issuance key, for credentials
+  of one shape. Differing credential content would make fingerprints more
+  distinctive, not less.
+* The value-independent slot rule in section 8 is chosen for the example; a
+  real schema would need its own rule.
 * The mandatory statements in the demo are the credential's type and
   `credentialSubject` link. The index results depend on that choice: with no
   mandatory statements the absolute-index TVD is 17/21 ≈ 0.81 instead of

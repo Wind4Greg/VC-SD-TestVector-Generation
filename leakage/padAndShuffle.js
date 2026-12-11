@@ -124,3 +124,35 @@ export function pairWithIndexes (revealedStatements, indexes) {
   return sorted.map((statement, i) => ({ index: indexes[i], statement }))
     .sort((a, b) => a.index - b.index)
 }
+
+const TAG_WITHIN_NODE = 'within-node'
+
+/**
+ * Keep the sorted order of nodes, but order the statements within each node
+ * (statements with the same subject) by HMAC(key, "within-node" || 0x00 ||
+ * nquad) instead of by property and value. Each node's statements stay
+ * together, so disclosed positions stay about as constrained as with sorted
+ * order, but values no longer decide positions within a node.
+ *
+ * @param {object} options
+ * @param {Buffer} options.key - The HMAC key from the base proof.
+ * @param {string} options.hash - 'sha256' or 'sha384'.
+ * @param {string[]} options.statements - Sorted N-Quads (after relabelling).
+ * @returns {string[]} The statements in the new order.
+ */
+export function shuffleWithinNodes ({ key, hash, statements }) {
+  const subject = q => q.slice(0, q.indexOf(' '))
+  const groups = []
+  let current = null
+  for (const q of [...statements].sort(byString)) {
+    if (!current || subject(current[0]) !== subject(q)) {
+      current = []
+      groups.push(current)
+    }
+    current.push(q)
+  }
+  return groups.flatMap(group => group
+    .map(q => ({ q, sortKey: prf(key, hash, TAG_WITHIN_NODE, q) }))
+    .sort((a, b) => Buffer.compare(a.sortKey, b.sortKey))
+    .map(e => e.q))
+}
