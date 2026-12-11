@@ -11,7 +11,12 @@ The numbers below come from [`LeakageDemo.js`](LeakageDemo.js) in this folder.
   labels or positions are revealed, a verifier can tell credentials apart and
   can sometimes narrow down undisclosed values with a dictionary attack.
 * Both HMAC-based label maps (the HMAC map in `ecdsa-sd-*`, the shuffled map
-  in `bbs-2023` and SHoC) hide changes to undisclosed *values*.
+  in `bbs-2023` and SHoC) hide changes to undisclosed *values* that reach the
+  order only through blank node labels.
+* They do not hide values that reach the order directly. A property with
+  several literal values is sorted by value. With absolute indexes (BBS,
+  SHoC), the position of a disclosed value shows how many undisclosed values
+  sort before it (section 3).
 * Neither label map hides the *amount* of undisclosed data. How much leaks
   depends on the selective disclosure approach:
   * SIC: nothing in the derived proof carries the statement count. With the
@@ -228,8 +233,13 @@ from observed frequencies. Two caveats follow:
 
 The demo uses the windsurf-sail credential from the
 [vc-di-bbs data leakage section](https://w3c.github.io/vc-di-bbs/#selective-disclosure-and-data-leakage).
-The holder always discloses the same claims (the 7.0 and 7.8 sails). The
-credential type and `credentialSubject` statements are treated as mandatory.
+The holder always discloses the same claim, the 7.8 sail. The credential
+type and `credentialSubject` statements are treated as mandatory.
+
+The vc-di-bbs example also discusses disclosing the 7.0 sail. In JSON, `7.0`
+is the integer 7, which canonicalizes as `"7"^^xsd:integer`, and the demo's
+selection only matches the 7.8 sail. All the results here are for disclosing
+the 7.8 sail.
 
 | Variant | Credential | Statements | Blank nodes |
 |---|---|---|---|
@@ -304,14 +314,65 @@ the key, so the dictionary attack fails. Over 5000 fresh keys:
   *Absolute and relative indexes* in the glossary). No cryptosuite pairs the
   HMAC map with absolute indexes; the row is there to show this.
 
+### Multi-valued literal properties
+
+Label maps rename blank nodes only. Literal values stay as they are, and
+canonicalization sorts the statements of a node that share a property by
+their values. So a property with several literal values, such as a list of
+skills, is ordered by those values.
+
+Section 7 of the demo adds a `skills` property to the credential. The holder
+discloses the 7.8 sail and the skill `slalom`. The two credentials have the
+same size (21 statements) and differ only in undisclosed values:
+
+| Credential | Skills | Undisclosed skills sorting before `slalom` |
+|---|---|---|
+| X | foil, freestyle, slalom | 2 |
+| Y | slalom, wave, wingfoil | 0 |
+
+TVD, X vs Y, shuffled label map, 5000 trials (SHA-384 gave the same
+picture):
+
+| Order of the signed statements | Observable | X vs X′ | X vs Y |
+|---|---|---|---|
+| Sorted (BBS and SHoC today) | all disclosed positions | 0.040 | **1.000** |
+| Sorted (BBS and SHoC today) | max position | 0.010 | **0.509** |
+| Keyed shuffle (`padAndShuffle`, no padding) | max / min position, adjacent pairs | ≤ 0.021 | ≤ 0.026 |
+
+(For the keyed shuffle, the TVD on all disclosed positions is about 0.71 for
+both X vs X′ and X vs Y. That is sampling noise from the large number of
+possible outcomes, so the table shows the scalar features.)
+
+The verifier can tell X from Y every time. In the sorted order:
+
+1. The disclosed sail's position gives the sizes of the nodes that sort
+   before it: three statements per sail, plus seven for the
+   `credentialSubject` node if it comes first. Every combination gives a
+   different total.
+2. This, together with the disclosed `sails` link, fixes where the
+   `credentialSubject` node starts.
+3. The offset of `slalom` within that node then gives the exact number of
+   undisclosed skills that sort before it.
+
+The verifier learns something about undisclosed *values* (here, how many
+skills come alphabetically before `slalom`) even though the credentials have
+the same size and a label map is in use.
+
+* **Mitigation.** A keyed statement shuffle orders statements independently
+  of their values, which removes the leak (section 6), even without padding.
+* **Approaches not affected.** SIC reveals no absolute indexes, so it is not
+  affected.
+* **Named nodes.** Using IRIs instead of blank nodes does not help either,
+  because the leak does not involve labels.
+
 ## 4. Credential size leakage by approach
 
 | Approach | Leakage profile 𝓛 beyond the disclosed and mandatory claims (unpadded) |
 |---|---|
 | SIC + HMAC label map | nothing found |
 | SIC + shuffled label map | blank node count (through the label ranks) |
-| SHoC + shuffled label map | exact non-mandatory statement count (signed leaf count), positions that depend on node sizes, blank node count |
-| BBS + shuffled label map | exact non-mandatory statement count (message count), positions that depend on node sizes, blank node count |
+| SHoC + shuffled label map | exact non-mandatory statement count (signed leaf count), positions that depend on node sizes, the order of disclosed literal values among undisclosed values of the same property, blank node count |
+| BBS + shuffled label map | exact non-mandatory statement count (message count), positions that depend on node sizes, the order of disclosed literal values among undisclosed values of the same property, blank node count |
 | Raw RDFC labels | essentially arbitrary content (section 3) |
 
 Notes:
@@ -466,7 +527,8 @@ revealed statement with its issuer position.
 | Padded label ranks (16 slots) | 0.029 | 0.024 | 0.035 | — |
 
 * Shuffling without padding hides value changes and removes the effects of
-  sorted order (gaps, contiguity, offsets), but the count remains.
+  sorted order (gaps, contiguity, offsets, and the multi-valued literal leak
+  in section 3), but the count remains.
 * Padding to 32 with padded ranks puts every observable at the noise floor.
   A run with SHA-384 (48-byte hashes, so larger SHoC proofs) gave the same
   result.
@@ -527,8 +589,8 @@ or counts, and its HMAC label map carries no ranks.
   presentation. SHoC pays in subtree proof size because of the scattering.
   A per-type bucket keeps the cost predictable.
 * **Size versus ordering.** Whether to shuffle without padding: it removes
-  the leaks that come from sorted order at almost no cost, but SHoC subtree
-  proofs still grow.
+  the leaks that come from sorted order, including the multi-valued literal
+  leak, at almost no cost, but SHoC subtree proofs still grow.
 
 ## 7. What the specifications say today
 
@@ -550,7 +612,9 @@ or counts, and its HMAC label map carries no ranks.
 3. SHoC and BBS: consider a shared keyed padding shuffle such as the
    prototype in section 6, with an issuer-chosen total size. Appending
    dummies does not achieve the goal, and dummies interleaved with real
-   statements that keep their sorted order still leak.
+   statements that keep their sorted order still leak. A shuffle is worth
+   having even without padding, because sorted order leaks undisclosed
+   literal values (section 3).
 4. Shuffled label map: consider padding the ranks (section 6).
 5. The label-map choice for each approach (HMAC map for SIC; shuffled map
    for SHoC and BBS) matches these results. SIC loses nothing in linkability

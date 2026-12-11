@@ -4,7 +4,7 @@
 
   We canonicalize credential variants that differ only in undisclosed content
   and compare what a verifier sees when the holder discloses the same claims
-  (the 7.0 and 7.8 sails) from each. Three blank node label treatments:
+  (the 7.8 sail) from each. Three blank node label treatments:
 
     raw       RDFC-1.0 labels (_:c14nX) used as-is (no cryptosuite does this)
     hmac      HMAC label map, `u` + base64url(HMAC(key, c14nX)) (ecdsa-sd-*)
@@ -20,6 +20,8 @@
   up to a bucket size, placed in different ways, and padded label ranks.
   Section 6 runs the keyed padAndShuffle prototype (padAndShuffle.js) with
   the padded shuffled label map, and checks holder/verifier index pairing.
+  Section 7 shows that the sorted order of a multi-valued literal property
+  leaks undisclosed values, and that the keyed shuffle removes the leak.
 
   Usage: node leakage/LeakageDemo.js [--hash sha256|sha384] [--trials N]
 */
@@ -42,13 +44,13 @@ if (!RDFC_HASH) throw new Error(`unsupported hash ${HASH}`)
 
 // ---------------------------------------------------------------- credentials
 const sail = (size, sailName, year) => ({ size, sailName, year })
-const vc = (sails) => ({
+const vc = (sails, extra = {}) => ({
   '@context': [
     'https://www.w3.org/ns/credentials/v2',
     { '@vocab': 'https://windsurf.grotto-networking.com/selective#' }
   ],
   type: ['VerifiableCredential'],
-  credentialSubject: { sails }
+  credentialSubject: { sails, ...extra }
 })
 const sixOne = (year) => sail(6.1, 'Lahaina', year)
 const disclosedSails = [sail(7.0, 'Lahaina', 2020), sail(7.8, 'Lahaina', 2023)]
@@ -65,7 +67,10 @@ const variants = {
       sail(4.7, 'Kihei', 2021), ...disclosedSails])
   }
 }
-const DISCLOSED_SIZES = ['"7.0E0"', '"7.8E0"']
+// The holder discloses the 7.8 sail. (JSON 7.0 is the integer 7, which
+// canonicalizes as "7"^^xsd:integer, so a 7.0 sail would need that literal.)
+const DISCLOSED_SIZES = ['"7.8E0"']
+const DISCLOSED_SKILL = '"slalom"' // section 7: the one disclosed skill value
 
 // ------------------------------------------------------------ canonicalization
 const canonCache = new Map()
@@ -106,6 +111,7 @@ function disclosedNodes (quads) {
 function isDisclosed (q, nodes) {
   const s = subjectOf(q)
   if (s === null) return false
+  if (q.includes('#skills>')) return q.includes(DISCLOSED_SKILL)
   if (q.includes('#sails>')) {
     return labelsIn(q).every(l => nodes.has(l))
   }
@@ -530,3 +536,76 @@ Reading section 6:
     count still separates A from C (TVD 1); positions also stay below it.
   * Padded to 32 with padded ranks: A, B and C are at the noise floor on every
     feature, at the cost of a larger BBS proof and a larger SHoC subtree proof.`)
+
+// ===================================================== 7. literal order
+/*
+  RDFC sorts statements as N-Quad strings. The statements of one node that
+  share a property are therefore ordered by their values. For literal values
+  no label map changes anything, so with absolute indexes the position of a
+  disclosed value shows how many undisclosed values of that property sort
+  before it. X and Y have the same size and the same disclosed claims; only
+  the undisclosed skill values differ.
+*/
+hr('7. Literal-order leak: a multi-valued literal property')
+const sails4 = [sail(5.5, 'Kihei', 2023), sixOne(SECRET_YEAR), ...disclosedSails]
+const literalVariants = {
+  X: { desc: 'skills foil, freestyle, slalom (2 sort before slalom)', skills: ['foil', 'freestyle', 'slalom'] },
+  Y: { desc: 'skills slalom, wave, wingfoil (0 sort before slalom)', skills: ['slalom', 'wave', 'wingfoil'] }
+}
+for (const v of Object.values(literalVariants)) v.doc = vc(sails4, { skills: v.skills })
+console.log(`
+The holder discloses the 7.8 sail and the skill ${DISCLOSED_SKILL}. Both
+credentials have ${(await canonize(literalVariants.X.doc)).length} statements; ` +
+`only the undisclosed skill values differ:
+  X: ${literalVariants.X.desc}
+  Y: ${literalVariants.Y.desc}
+`)
+const skillOffset = view => {
+  const nm = view.list.filter(x => !x.m)
+  const skills = nm.map((x, i) => [x, i]).filter(([x]) => x.q.includes('#skills>'))
+  const d = skills.findIndex(([x]) => x.d)
+  return { first: skills[0][1], disclosed: skills[d][1], before: d }
+}
+{
+  const key = randomBytes(32)
+  for (const name of ['X', 'Y']) {
+    const view = await verifierView(literalVariants[name].doc, 'shuffled', key)
+    const o = skillOffset(view)
+    console.log(`  ${name}, one key, sorted order: disclosed non-mandatory indexes ` +
+      `${view.nmIndexes.join(' ')}; the skill statements occupy ${o.first}–${o.first + 2}, ` +
+      `${DISCLOSED_SKILL} is at ${o.disclosed}`)
+  }
+}
+const lit = {}
+for (const v of ['X', 'X2', 'Y']) {
+  const doc = literalVariants[v === 'X2' ? 'X' : v].doc
+  lit[v] = []
+  for (let t = 0; t < TRIALS; t++) lit[v].push(await verifierView(doc, 'shuffled', randomBytes(32)))
+}
+const positionsOf = arr => arr.map((x, i) => !x.dummy && x.d ? i : -1).filter(i => i >= 0).join()
+console.log(`\n${'order of the signed statements'.padEnd(34)}${'observable'.padEnd(25)}X vs X′  X vs Y`)
+for (const [label, toArr] of [
+  ['sorted (BBS/SHoC today)', view => signedItems('BBS', view)],
+  ['padAndShuffle, no padding', view => arrange('BBS', view, n => n).arr]
+]) {
+  const arrs = {}
+  for (const v of ['X', 'X2', 'Y']) arrs[v] = lit[v].map(toArr)
+  const rows = [['all disclosed positions', positionsOf]]
+  for (const f of ['max position', 'min position', 'adjacent pairs']) {
+    rows.push([f, arr => observeArrangement('BBS', arr).features[f]])
+  }
+  for (const [what, f] of rows) {
+    const a = arrs.X.map(f)
+    console.log(`  ${label.padEnd(32)}${what.padEnd(25)}` +
+      `${tvd(a, arrs.X2.map(f)).toFixed(3)}    ${tvd(a, arrs.Y.map(f)).toFixed(3)}`)
+  }
+}
+console.log(`
+Reading section 7:
+  * Sorted order: the disclosed skill's position depends on how many
+    undisclosed skills sort before it, so X and Y are distinguishable even
+    though they have the same size and the label map is in use. Label maps
+    rename blank nodes only; literal values are left as they are.
+  * The keyed shuffle orders statements independently of their values, so
+    X vs Y drops to the noise floor. SIC is not affected, because it reveals
+    no absolute indexes.`)
