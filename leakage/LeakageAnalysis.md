@@ -600,13 +600,82 @@ Proof):
 
 * Pair the verifier's sorted non-mandatory statements with
   `selectiveIndexes` in the order received, and sort the pairs by index
-  before BBS `ProofVerify` or `VerifySubtreeProof`. This is the only change
-  for the verifier.
+  before BBS `ProofVerify` or `VerifySubtreeProof`. For SHoC, compute each
+  leaf hash with its salt before sorting, because the salts arrive in the
+  same order as the indexes. This is the only change for the verifier.
 * Nothing else changes, because the shuffled labels are already just
   numbers.
 
 **SIC.** No change is needed. Its derived proof carries no absolute indexes
 or counts, and its HMAC label map carries no ranks.
+
+### Worked example: SHoC subtree proofs after a shuffle
+
+The Merkle tree algorithms do not change. The shuffle only decides which
+statement goes in which leaf *slot*. The tree is built over slots 0 to
+`treeSize`−1, so the verifier only needs each revealed statement's slot. The
+derived proof already carries that in `leafIndexes`; only the order in which
+they are listed changes.
+
+| Party | Knows the shuffle? | How it gets the order |
+|---|---|---|
+| Issuer | Yes | Computes it from the HMAC key (`padAndShuffle`) |
+| Holder | Yes | Receives the HMAC key in the base proof and recomputes the same order |
+| Verifier | No | Canonicalizes the revealed document, which gives the revealed statements in sorted order, and uses the indexes in the derived proof |
+
+Take five real statements s0 to s4 (in sorted order), padded to
+`treeSize` = 8 with three dummies d0 to d2, and suppose the keyed shuffle
+gives:
+
+```text
+slot:   0    1    2    3    4    5    6    7
+item:   d1   s3   s0   d0   s4   s1   d2   s2
+```
+
+**Issuer.** It computes the eight leaf hashes in slot order, each from the
+slot's salt and the statement or dummy value in that slot. It builds the root
+with MTH and signs it, as today.
+
+**Holder**, revealing s1 and s3:
+
+1. It recomputes the shuffle, so it knows that s1 is in slot 5 and s3 in
+   slot 1.
+2. It runs `CreateSubtreeProof(8, [1, 5], leafHashes)` over all eight leaf
+   hashes, with the indexes ascending as today. Dummies are never disclosed,
+   so they are absorbed into the hashes of undisclosed subtrees. The proof is
+   `[Leaf0, N_2_4, Leaf4, N_6_8]`.
+3. The one new step: in the derived proof it lists the indexes in the order
+   in which the verifier will see the statements. That is sorted order, s1
+   then s3, so it sends `leafIndexes` = `[5, 1]` rather than `[1, 5]`
+   (`indexesForVerifier`). The salts follow the same order:
+   `[salt5, salt1]`.
+
+**Verifier:**
+
+1. It canonicalizes the revealed document and gets the sorted statements
+   `[s1, s3]`.
+2. It pairs them by position with what it received:
+   * s1 with index 5 and salt5, giving leaf hash h5;
+   * s3 with index 1 and salt1, giving leaf hash h1.
+3. It sorts the pairs by index: `[(1, h1), (5, h5)]` (`pairWithIndexes`).
+4. It runs `VerifySubtreeProof(8, [1, 5], [h1, h5], proof)` unchanged. The
+   walk splits 8 into 4 + 4, then 2 + 2, then 1 + 1, and takes `Leaf0`,
+   `N_2_4`, `Leaf4` and `N_6_8` from the proof in that order. It recomputes
+   the root and checks the signature against it.
+
+**The order is binding.** The order of the indexes states which statement
+sits in which slot. If the holder pairs a statement with the wrong slot, that
+slot gets the wrong leaf hash, the reconstructed root does not match the
+signed one, and verification fails. This costs no extra bytes: it is the same
+*k* indexes, in a different order.
+
+**Scattering costs proof size.** Without the shuffle the same five
+statements fill a 5-leaf tree, with s1 and s3 at slots 1 and 3. Disclosing
+them needs `[Leaf0, Leaf2, Leaf4]`, three hashes instead of four. Sorted
+order keeps related statements next to each other, so they share subtrees.
+The shuffle breaks that up, which is where the larger SHoC proofs in the
+results above come from. The padding itself adds little, because the dummies
+only ever sit inside undisclosed subtrees.
 
 ### Open design points
 
