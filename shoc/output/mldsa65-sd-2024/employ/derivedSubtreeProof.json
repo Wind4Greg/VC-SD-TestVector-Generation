@@ -1,37 +1,65 @@
 {
-  "treeSize": 20,
+  "treeSize": 32,
   "leafIndexes": [
+    28,
+    23,
+    1,
+    14,
+    20,
+    0
+  ],
+  "ascendingLeafIndexes": [
     0,
     1,
-    8,
-    13,
     14,
-    15
+    20,
+    23,
+    28
   ],
   "subtreeProof": [
     {
       "node": "N_2_4",
-      "value": "d057c0bbef6424de7b6cce77ca70505e8cd4227653ae1230e5c4f5c04531f6c2f4a4fcbee71261c8c2262b947d339362"
+      "value": "3f6e454657052c3d4bc2244ea6d3095026b610831c983378dabdefcfedd29e7cd7a4324e08856b75afe4a5216825a5f8"
     },
     {
       "node": "N_4_8",
-      "value": "11e3b7c1be45f817f410e88537246f30cb78f03b3f18ffb07bd6cbfe7ffbb182daebe0a3346f3599581e1bdbf3f6a716"
+      "value": "89491361507479e72ca38ebb0d829a1af2bd80e38f24abebaa2a621cc5e537c457c67a2cfdd5caf70892317287e69fe8"
     },
     {
-      "node": "Leaf9",
-      "value": "b5ededdcd2f5ee264eb965ba080ec1bc6ce3f50f8f550046cab677f70e9c9ecf285d9fff49b2107fe6470df8a4f3a780"
+      "node": "N_8_12",
+      "value": "5dff2f50cd510b1b68a252bed0d0ca01c8c054e18e7bf44f98cd4a801760c9c105a461edf53bbccffea7b0b71bc28ec5"
     },
     {
-      "node": "N_10_12",
-      "value": "41945827d628f0960ffa091357b131a86940a9daff7900234921ffb2bfc6aebf59c71cd19907412fb252b7456464acb8"
+      "node": "N_12_14",
+      "value": "2f04031fa894dd242321db418c0bde4670f14d801edb18952318bab93ac8317311991a408104ae4fb675ea220f57a9b1"
     },
     {
-      "node": "Leaf12",
-      "value": "6edd80d90a696ba7849b5ee69c3616cf3b8df2e3d885d429f9b3e73063203c1273bd22c55ee5ce1c9d86713ad9a352a0"
+      "node": "Leaf15",
+      "value": "cb285060eaaff61156989a46e9b601780f1ab3da3a9418bb0e98d2cb7963328b6163a4621a65caae6b927ab0366f67c9"
     },
     {
       "node": "N_16_20",
-      "value": "67e3202097f9fa7f85fc7f387960329189a1613a048ff30307ca59d8fd7c7e201fc431665a2cef40e0d8d23b5d613a87"
+      "value": "b6da65ac4c57697fd163d820e3916dd6919c7717800989574b0ec783b28a55e841b85bcdd60a54654a74c3bb0e92a4f6"
+    },
+    {
+      "node": "Leaf21",
+      "value": "a845677fd1d1b4676f3f762fd30f6f6392281fb46b1447764506dc6fbed44cd945136bde7dfb5d01fafc80ebdf29e6b7"
+    },
+    {
+      "node": "Leaf22",
+      "value": "5d92e7065bc7e5b5a8ed295e385f35fc7124e63f76ff79833f692568b27f7e2a3932be044d35ce3fd1367eedf42d29a0"
+    },
+    {
+      "node": "N_24_28",
+      "value": "974ac2e0583f327df082b36f7d99173e482342cd3dae2dc7a0dc89bc24440a77a3e70151e96a8711b500dc3452254151"
+    },
+    {
+      "node": "Leaf29",
+      "value": "1cbdb10452c037adbf188b8d148e7a1b82c2e4ffdad7d8b293f6d06bdcbe95827c1ff0433ae5ef1cd4ffb935ac0aa892"
+    },
+    {
+      "node": "N_30_32",
+      "value": "cc85f75aec2764df270580cbb2023f6cffd3a45027ee2c83b0fa31fbea07739003d628d1505eac427c172988172f6f89"
     }
   ]
 }

@@ -1,37 +1,73 @@
 {
-  "treeSize": 20,
+  "treeSize": 32,
   "leafIndexes": [
-    0,
-    1,
-    8,
+    16,
+    18,
+    31,
+    21,
     13,
-    14,
-    15
+    2
+  ],
+  "ascendingLeafIndexes": [
+    2,
+    13,
+    16,
+    18,
+    21,
+    31
   ],
   "subtreeProof": [
     {
-      "node": "N_2_4",
-      "value": "8e83d17ea1230da27698659d5e5b02fb87eea9fc65b5dbbd4ad046f64332096d"
+      "node": "N_0_2",
+      "value": "6d2c8454d3ca6de14b3c5c78de08c24c66d42ca2d55353bd5ef1d5e103ae2322"
+    },
+    {
+      "node": "Leaf3",
+      "value": "d8cf97d7daad29f9e27858b6e2fd760bb269b62f4ffa4e2bc24f50e18ffd284a"
     },
     {
       "node": "N_4_8",
-      "value": "338a50dc826bf2d8344ef87f89c3cd58b542ebe9c228a8b592c2bcb01eb59903"
+      "value": "01ebfee353ac49d12dad3482bc8cb2fd6f5454f32e5c3e5036ee2a9a7e772657"
     },
     {
-      "node": "Leaf9",
-      "value": "3f8a780704600e40345467e0e9bea00445c8fe14d94ca21e962687ff41a50848"
-    },
-    {
-      "node": "N_10_12",
-      "value": "75cd3664034938bd281e7183dce37ab73f4244de5e4d8d0246943906793382a9"
+      "node": "N_8_12",
+      "value": "99b75bda026b6339024db69dc9df989d8444e9f2f1da6f31873852a20ee0838f"
     },
     {
       "node": "Leaf12",
-      "value": "a163cc771bdd83fccce41fa73819c5b21cb97002e9b11b78ec60ecf064de44e4"
+      "value": "6fa31cbde5e4ae66c2ee0f51214339fa6627100d5e1423dab086742dd84d7fc2"
     },
     {
-      "node": "N_16_20",
-      "value": "ee6adff105c56c997642fb0e9e50fd2a4c2c16744aaa3e8ea304f2d7b7623eb1"
+      "node": "N_14_16",
+      "value": "4da75a6cb15c6bb4ca76291f34c7c5c21903d34466e41993aa471c3e1b910c69"
+    },
+    {
+      "node": "Leaf17",
+      "value": "4db3e76b610a4d0eca631b1cb866e370fc546441c1fca3aa0f0e4706a684a3f0"
+    },
+    {
+      "node": "Leaf19",
+      "value": "4a7b53c1fc9c850f5b121d6c8b19de1368f5dd64a70892bc6d86a1abcd8d30f7"
+    },
+    {
+      "node": "Leaf20",
+      "value": "9a3362a1d78d5d2f3eba0a9252acc9817a88fb51fc82f017429394fb9043e502"
+    },
+    {
+      "node": "N_22_24",
+      "value": "49f3c9c7a221de8c786cf9cc58c8be458de9a376e89f39e82414752beecc948b"
+    },
+    {
+      "node": "N_24_28",
+      "value": "9417c74af591aea4950902513b6e8e2fe7176717b2414dd4d0a980c784277be2"
+    },
+    {
+      "node": "N_28_30",
+      "value": "63e0f2bf8f2e60608c9947b5ae9f2036fa24bcc10c9952c08a1eb4ce4a7fcc50"
+    },
+    {
+      "node": "Leaf30",
+      "value": "235e4882068ecd31fa8edb64ed11f509cb4c6c7fc9bc208ea7bc3f524fdb3678"
     }
   ]
 }

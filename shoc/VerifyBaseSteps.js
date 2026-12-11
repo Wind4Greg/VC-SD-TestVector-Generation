@@ -6,6 +6,10 @@
     issuer's signature over proofHash || mandatoryHash || uint64be(treeSize)
     || merkleRoot.
 
+    Keyed padding shuffle (draft, see shoc/shuffle.js): the label map's
+    ranks are padded to the base proof's totalLabels, and the holder
+    recomputes the padded, shuffled leaves from the HMAC key.
+
     Each suite's hash (shoc/suites.js) is used throughout: RDF
     canonicalization, the HMAC for the label map, the proof and mandatory
     hashes, and the salts and Merkle tree.
@@ -13,6 +17,7 @@
 import { parseBaseProofValue } from './proofValue.js';
 import { deriveSalts, uint64be } from './salts.js';
 import { leafHash, mth } from './merkle.js';
+import { leafStatement, shuffleSD } from './shuffle.js';
 import { suites, suiteDir } from './suites.js';
 import { createHmac, getHash } from '../lib/hashes.js';
 import { proofConfigCanon } from '../lib/sdCommon.js';
@@ -44,13 +49,13 @@ for (const suite of suites) {
   // parseBaseProofValue:
   const proof = document.proof;
   delete document.proof; // IMPORTANT: all work uses document without proof
-  const { signature, hmacKey, saltSeed, treeSize, merkleRoot, mandatoryPointers } =
+  const { signature, hmacKey, saltSeed, treeSize, merkleRoot, mandatoryPointers, totalLabels } =
     parseBaseProofValue(proof.proofValue, { hash });
 
   // Canonicalize with the shuffled label map and split into mandatory and
   // non-mandatory statements.
   const hmac = createHmac({ key: hmacKey, hash });
-  const labelMapFactoryFunction = createShuffledIdLabelMapFunction({ hmac });
+  const labelMapFactoryFunction = createShuffledIdLabelMapFunction({ hmac, totalLabels });
   const groups = {
     mandatory: mandatoryPointers,
   };
@@ -74,12 +79,17 @@ for (const suite of suites) {
   const mandatoryHash = hashFunc(utf8ToBytes(mandatoryCanon));
   console.log(`mandatory hash: ${bytesToHex(mandatoryHash)}`);
 
-  // Rebuild the Merkle root from the salt seed and the statements
-  const treeSizeVerified = nonMandatory.length === treeSize;
-  console.log(`treeSize ${treeSize} matches the ${nonMandatory.length} non-mandatory statements: ${treeSizeVerified}`);
-  const salts = deriveSalts(saltSeed, nonMandatory.length, hash);
-  const leafHashes = nonMandatory.map((statement, j) => leafHash(salts[j], statement, hash));
-  const rootVerified = bytesToHex(mth(leafHashes, hash)) === bytesToHex(merkleRoot);
+  // Rebuild the Merkle root from the salt seed and the padded, shuffled
+  // leaves (ShuffleSD)
+  const treeSizeVerified = nonMandatory.length <= treeSize;
+  console.log(`treeSize ${treeSize} covers the ${nonMandatory.length} non-mandatory statements: ${treeSizeVerified}`);
+  let rootVerified = false;
+  if (treeSizeVerified) {
+    const { leaves } = shuffleSD({ hmacKey, hash, statements: nonMandatory, treeSize });
+    const salts = deriveSalts(saltSeed, treeSize, hash);
+    const leafHashes = leaves.map((leaf, j) => leafHash(salts[j], leafStatement(leaf), hash));
+    rootVerified = bytesToHex(mth(leafHashes, hash)) === bytesToHex(merkleRoot);
+  }
   console.log(`Merkle root verified: ${rootVerified}`);
 
   // Check the signature

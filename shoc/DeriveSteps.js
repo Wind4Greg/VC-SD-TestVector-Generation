@@ -9,7 +9,12 @@
     go into the derived proof; the salt seed never does.
 
     Spec sections (VC-Data-Integrity): ParseBase-SHoC, CreateDisclosureData,
-    DeriveSaltsSD, CreateSubtreeProof, SerializeDerived-SHoC.
+    ShuffleSD, DeriveSaltsSD, CreateSubtreeProof, SerializeDerived-SHoC.
+
+    Keyed padding shuffle (draft, see shoc/shuffle.js): the holder recomputes
+    the padded, shuffled leaf order from the HMAC key, and lists leafIndexes
+    (and the salts) in the order in which the verifier will see the disclosed
+    statements, rather than in ascending order.
 
     Each suite's hash (shoc/suites.js) is used throughout: RDF
     canonicalization and the HMAC in CreateDisclosureData, the salts, leaf
@@ -19,6 +24,7 @@
 import { parseBaseProofValue, serializeDerivedProofValue } from './proofValue.js';
 import { deriveSalts } from './salts.js';
 import { createSubtreeProof, leafHash, mth, subtreeProofNames } from './merkle.js';
+import { leafIndexesForVerifier, leafStatement, shuffleSD } from './shuffle.js';
 import { suites, suiteDir } from './suites.js';
 import { examples, selectExamples } from '../lib/examples.js';
 import { mkdir, readFile, writeFile } from "fs/promises";
@@ -65,7 +71,7 @@ for (const suite of suites) {
   // **ParseBase-SHoC**
   const proof = document.proof;
   delete document.proof; // IMPORTANT: all work uses document without proof
-  const { signature, hmacKey, saltSeed, treeSize, merkleRoot, mandatoryPointers } =
+  const { signature, hmacKey, saltSeed, treeSize, merkleRoot, mandatoryPointers, totalLabels } =
     parseBaseProofValue(proof.proofValue, { hash });
   const baseProofData = {
     signature: bytesToHex(signature),
@@ -74,6 +80,7 @@ for (const suite of suites) {
     treeSize,
     merkleRoot: bytesToHex(merkleRoot),
     mandatoryPointers,
+    totalLabels,
   };
   await writeFile(
     baseDir + "derivedRecoveredBaseData.json",
@@ -84,7 +91,7 @@ for (const suite of suites) {
 
   const { revealDocument, mandatoryIndexes, selectiveIndexes, verifierLabelMap,
     nonMandatory } = await createDisclosureData(document,
-    mandatoryPointers, selectivePointers, hmacKey, false, hash);
+    mandatoryPointers, selectivePointers, hmacKey, false, hash, { totalLabels });
 
   await writeFile(
     baseDir + "derivedUnsignedReveal.json",
@@ -101,32 +108,39 @@ for (const suite of suites) {
   );
 
   // **SerializeDerived-SHoC**
-  // leafIndexes: positions of the disclosed statements among the
-  // non-mandatory statements, i.e., the tree leaves.
-  const leafIndexes = selectiveIndexes;
+  // Recompute the padded, shuffled leaf order (ShuffleSD) from the HMAC key.
   const nonMandatoryStatements = [...nonMandatory.values()];
-  if (nonMandatoryStatements.length !== treeSize) {
-    throw new Error(`${nonMandatoryStatements.length} non-mandatory statements but treeSize is ${treeSize}`);
-  }
+  const { leaves, positionOf } = shuffleSD({ hmacKey, hash, statements: nonMandatoryStatements, treeSize });
+  // leafIndexes: the leaf slot of each disclosed non-mandatory statement,
+  // listed in the verifier's order of those statements (sorted), not
+  // ascending. selectiveIndexes are positions among the non-mandatory
+  // statements in canonical order.
+  const disclosed = selectiveIndexes.map((i) => nonMandatoryStatements[i]);
+  const leafIndexes = leafIndexesForVerifier(positionOf, disclosed);
+  const ascendingLeafIndexes = [...leafIndexes].sort((a, b) => a - b);
   // Derive all salts from the seed and recompute every leaf hash.
   const salts = deriveSalts(saltSeed, treeSize, hash);
-  const leafHashes = nonMandatoryStatements.map((statement, j) => leafHash(salts[j], statement, hash));
+  const leafHashes = leaves.map((leaf, j) => leafHash(salts[j], leafStatement(leaf), hash));
   // Holder sanity check, not a spec step: the recomputed root matches the
   // signed one, so the derived proof will verify.
   if (bytesToHex(mth(leafHashes, hash)) !== bytesToHex(merkleRoot)) {
     throw new Error('Recomputed Merkle root does not match the base proof');
   }
-  const subtreeProof = createSubtreeProof(treeSize, leafIndexes, leafHashes, hash);
+  // CreateSubtreeProof takes the disclosed leaves in ascending order; the
+  // proof itself does not depend on the order leafIndexes are listed in.
+  const subtreeProof = createSubtreeProof(treeSize, ascendingLeafIndexes, leafHashes, hash);
+  // The salts follow leafIndexes, so they are also in the verifier's order.
   const filteredSalts = leafIndexes.map((j) => salts[j]);
 
   // For readability: each subtree proof value with the tree node it is the
   // root of (N_a_b covers leaves a to b - 1, Leafj is leaf j).
-  const nodeNames = subtreeProofNames(treeSize, leafIndexes);
+  const nodeNames = subtreeProofNames(treeSize, ascendingLeafIndexes);
   await writeFile(
     baseDir + "derivedSubtreeProof.json",
     JSON.stringify({
       treeSize,
       leafIndexes,
+      ascendingLeafIndexes,
       subtreeProof: subtreeProof.map((value, i) => ({ node: nodeNames[i], value: bytesToHex(value) })),
     }, null, 2),
   );

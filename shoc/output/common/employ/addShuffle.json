@@ -1,0 +1,135 @@
+{
+  "nonMandatoryCount": 20,
+  "treeSize": 32,
+  "totalLabels": 8,
+  "leaves": [
+    {
+      "slot": 0,
+      "dummy": true
+    },
+    {
+      "slot": 1,
+      "statement": "_:b0 <https://w3id.org/citizenship#employmentAuthorizationDocument> _:b6 .\n"
+    },
+    {
+      "slot": 2,
+      "statement": "_:b2 <https://www.w3.org/2018/credentials#validUntil> \"2029-12-03T00:00:00Z\"^^<http://www.w3.org/2001/XMLSchema#dateTime> .\n"
+    },
+    {
+      "slot": 3,
+      "statement": "_:b0 <https://schema.org/givenName> \"JOHN\" .\n"
+    },
+    {
+      "slot": 4,
+      "dummy": true
+    },
+    {
+      "slot": 5,
+      "dummy": true
+    },
+    {
+      "slot": 6,
+      "dummy": true
+    },
+    {
+      "slot": 7,
+      "dummy": true
+    },
+    {
+      "slot": 8,
+      "dummy": true
+    },
+    {
+      "slot": 9,
+      "dummy": true
+    },
+    {
+      "slot": 10,
+      "dummy": true
+    },
+    {
+      "slot": 11,
+      "statement": "_:b2 <https://schema.org/name> \"Employment Authorization Document\" .\n"
+    },
+    {
+      "slot": 12,
+      "statement": "_:b0 <https://schema.org/birthDate> \"1999-07-17\"^^<http://www.w3.org/2001/XMLSchema#dateTime> .\n"
+    },
+    {
+      "slot": 13,
+      "statement": "_:b2 <https://www.w3.org/2018/credentials#validFrom> \"2019-12-03T00:00:00Z\"^^<http://www.w3.org/2001/XMLSchema#dateTime> .\n"
+    },
+    {
+      "slot": 14,
+      "statement": "_:b0 <https://schema.org/gender> \"Male\" .\n"
+    },
+    {
+      "slot": 15,
+      "statement": "_:b6 <https://w3id.org/citizenship#lprCategory> \"C09\" .\n"
+    },
+    {
+      "slot": 16,
+      "statement": "_:b0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://schema.org/Person> .\n"
+    },
+    {
+      "slot": 17,
+      "dummy": true
+    },
+    {
+      "slot": 18,
+      "statement": "_:b0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://w3id.org/citizenship#EmployablePerson> .\n"
+    },
+    {
+      "slot": 19,
+      "dummy": true
+    },
+    {
+      "slot": 20,
+      "statement": "_:b6 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://w3id.org/citizenship#EmploymentAuthorizationDocument> .\n"
+    },
+    {
+      "slot": 21,
+      "statement": "_:b2 <https://www.w3.org/2018/credentials#credentialSubject> _:b0 .\n"
+    },
+    {
+      "slot": 22,
+      "statement": "_:b2 <https://schema.org/description> \"Example Employment Authorization Document.\" .\n"
+    },
+    {
+      "slot": 23,
+      "statement": "_:b6 <https://schema.org/identifier> \"83627465\" .\n"
+    },
+    {
+      "slot": 24,
+      "statement": "_:b6 <https://w3id.org/citizenship#lprNumber> \"999-999-999\" .\n"
+    },
+    {
+      "slot": 25,
+      "statement": "_:b0 <https://w3id.org/citizenship#residentSince> \"2015-01-01\"^^<http://www.w3.org/2001/XMLSchema#dateTime> .\n"
+    },
+    {
+      "slot": 26,
+      "statement": "_:b0 <https://schema.org/image> <data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2Ng+M/wHwAEAQH/7yMK/gAAAABJRU5ErkJggg==> .\n"
+    },
+    {
+      "slot": 27,
+      "statement": "_:b0 <https://schema.org/additionalName> \"JACOB\" .\n"
+    },
+    {
+      "slot": 28,
+      "statement": "_:b0 <https://schema.org/familyName> \"SMITH\" .\n"
+    },
+    {
+      "slot": 29,
+      "dummy": true
+    },
+    {
+      "slot": 30,
+      "dummy": true
+    },
+    {
+      "slot": 31,
+      "statement": "_:b0 <https://w3id.org/citizenship#birthCountry> \"Bahamas\" .\n"
+    }
+  ]
+}

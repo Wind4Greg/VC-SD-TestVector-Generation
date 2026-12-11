@@ -9,11 +9,17 @@
     suite's hash (shoc/suites.js) is used throughout, including RDF
     canonicalization of the presented document.
 
+    Keyed padding shuffle (draft, see shoc/shuffle.js): leafIndexes and the
+    salts arrive in the verifier's statement order. The verifier hashes
+    statement i with salts[i], then sorts the (leafIndexes[i], leaf hash)
+    pairs by leaf index before VerifySubtreeProof. Nothing else changes.
+
     Key initialization step: [3.4.9 createVerifyData](https://w3c.github.io/vc-di-ecdsa/#createverifydata)
 */
 import { parseDerivedProofValue } from './proofValue.js';
 import { uint64be } from './salts.js';
 import { expectedProofLength, leafHash, verifySubtreeProof } from './merkle.js';
+import { sortByLeafIndex } from './shuffle.js';
 import { suites, suiteDir } from './suites.js';
 import { createVerifyData } from '../lib/sdCommon.js';
 import { readFile } from "fs/promises";
@@ -36,7 +42,7 @@ for (const suite of suites) {
 
   //  **ParseDerived-SHoC**
   // Checks the header, the component types and lengths, that the leaf
-  // indexes are ascending and within treeSize, and the treeSize policy bound.
+  // indexes are distinct and within treeSize, and the treeSize policy bound.
   const { signature, treeSize, leafIndexes, salts, subtreeProof,
     compressedLabelMap, mandatoryIndexes } = parseDerivedProofValue(proof.proofValue, { hash });
 
@@ -53,8 +59,9 @@ for (const suite of suites) {
   if (salts.length !== leafIndexes.length) {
     fail(`${salts.length} salts for ${leafIndexes.length} disclosed leaves`);
   }
-  if (subtreeProof.length !== expectedProofLength(treeSize, leafIndexes)) {
-    fail(`subtree proof has ${subtreeProof.length} values, expected ${expectedProofLength(treeSize, leafIndexes)}`);
+  const ascending = [...leafIndexes].sort((a, b) => a - b);
+  if (subtreeProof.length !== expectedProofLength(treeSize, ascending)) {
+    fail(`subtree proof has ${subtreeProof.length} values, expected ${expectedProofLength(treeSize, ascending)}`);
   }
   // Every non-mandatory statement in the presented document must be
   // accounted for by exactly one leaf index.
@@ -62,13 +69,15 @@ for (const suite of suites) {
     fail(`${nonMandatory.length} non-mandatory statements for ${leafIndexes.length} disclosed leaves`);
   }
 
-  // Positional pairing: statement i is hashed with salts[i]. leafIndexes[i]
-  // is only its leaf position in the tree.
+  // Positional pairing: statement i is hashed with salts[i], and
+  // leafIndexes[i] is its leaf slot. Sort the pairs by slot for
+  // VerifySubtreeProof, which takes the leaves in ascending order.
   let reconstructedRoot = null;
   if (verified) {
     const disclosedLeafHashes = nonMandatory.map((statement, i) => leafHash(salts[i], statement, hash));
+    const sorted = sortByLeafIndex(leafIndexes, disclosedLeafHashes);
     try {
-      reconstructedRoot = verifySubtreeProof(treeSize, leafIndexes, disclosedLeafHashes, subtreeProof, hash);
+      reconstructedRoot = verifySubtreeProof(treeSize, sorted.leafIndexes, sorted.leafHashes, subtreeProof, hash);
       console.log(`Reconstructed Merkle root: ${bytesToHex(reconstructedRoot)}`);
     } catch (error) {
       fail(`VerifySubtreeProof: ${error.message}`);

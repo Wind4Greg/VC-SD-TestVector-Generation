@@ -37,7 +37,7 @@ const SUITES = suites.map(s => s.suiteName)
 
 // Per hash: the inputs to export and the spec directory for common outputs
 const hashExports = {
-  sha256: { inputs: ['SaltSeed.json'], commonOut: 'pqc-sd/common-outputs', commonIn: 'common' },
+  sha256: { inputs: ['SaltSeed.json', 'SHoCPadding.json'], commonOut: 'pqc-sd/common-outputs', commonIn: 'common' },
   sha384: { inputs: ['SaltSeed384.json', 'HMACKey384.json'], commonOut: 'pqc-sd/common-outputs-sha384', commonIn: 'common-sha384' }
 }
 
@@ -114,6 +114,7 @@ for (const [hash, settings] of Object.entries(hashExports)) {
   // Base proof: common outputs
   await write(`${out}/addBaseTransform.json`, await commonIn('addBaseTransform.json'))
   await write(`${out}/addSalts.json`, await commonIn('addSalts.json'))
+  await write(`${out}/addShuffle.json`, await commonIn('addShuffle.json'))
   const merkleData = await commonIn('addMerkleData.json')
   await write(`${out}/addMerkleData.json`, merkleData)
 

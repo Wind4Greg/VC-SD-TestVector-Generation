@@ -12,7 +12,12 @@
     slhdsa128-sd-2024 and falcon512-sd-2024, SHA-384 for mldsa65-sd-2024.
 
     Spec sections (VC-Data-Integrity): TransformSD, HashSD, MerkleizeSD,
-    DeriveSaltsSD, MTH, SerializeBase-SHoC.
+    ShuffleSD, DeriveSaltsSD, MTH, SerializeBase-SHoC.
+
+    Keyed padding shuffle (draft, see shoc/shuffle.js): the issuer pads the
+    non-mandatory statements to treeSize leaves and the blank node labels to
+    totalLabels ranks (input/SHoCPadding.json), and orders the leaves by a
+    keyed shuffle from the HMAC key. totalLabels goes into the base proof.
 
     The HMAC key and salt seed are fixed (input/HMACKey*.json,
     input/SaltSeed*.json) so that the test vectors are reproducible. The spec
@@ -22,12 +27,14 @@
 import { serializeBaseProofValue } from './proofValue.js';
 import { deriveSalts, uint64be } from './salts.js';
 import { leafHash, mth } from './merkle.js';
+import { leafStatement, shuffleSD } from './shuffle.js';
 import { hashSettings, suites, suiteDir } from './suites.js';
 import { examples, selectExamples } from '../lib/examples.js';
 import { hashingSD, proofConfigCanon, transformSD } from '../lib/sdCommon.js';
 import { mkdir, readFile, writeFile } from "fs/promises";
 import jsonld from "jsonld";
 import { localLoader } from "../lib/documentLoader.js";
+import { repoPath } from '../lib/paths.js';
 import { bytesToHex, concatBytes, hexToBytes } from "@noble/hashes/utils.js";
 import { klona } from "klona";
 
@@ -57,6 +64,8 @@ const document = JSON.parse(
 const mandatoryPointers = JSON.parse(
   await readFile(example.mandatory),
 );
+// Issuer-chosen padding: the padded leaf count and blank node count
+const padding = JSON.parse(await readFile(repoPath('input/SHoCPadding.json')));
 
 /*
   The steps that don't depend on the signature algorithm, for one hash:
@@ -79,8 +88,11 @@ async function commonSteps(hash) {
 
   // **Transformation Step** (TransformSD)
   // General SD transform, false ==> shuffled label map (not the legacy
-  // ECDSA-SD one). The hash is used for the HMAC and RDF canonicalization.
-  const { mandatory, nonMandatory } = await transformSD(document, mandatoryPointers, hmacKey, false, hash);
+  // ECDSA-SD one), with ranks padded to totalLabels. The hash is used for
+  // the HMAC and RDF canonicalization.
+  const { totalLabels } = padding;
+  const { mandatory, nonMandatory } = await transformSD(document, mandatoryPointers, hmacKey, false, hash,
+    { totalLabels });
 
   // As output the transformation algorithm wants us to return an object with
   // "mandatoryPointers" set to mandatoryPointers, "mandatory" set to mandatory,
@@ -101,9 +113,20 @@ async function commonSteps(hash) {
 
   // **Merkleization Step** (MerkleizeSD)
 
-  // The leaves are the non-mandatory statements in canonical order.
+  // ShuffleSD: pad the non-mandatory statements with dummy leaves to the
+  // issuer-chosen treeSize and order all leaves by keyed sort keys.
   const nonMandatoryStatements = [...nonMandatory.values()];
-  const treeSize = nonMandatoryStatements.length;
+  const { treeSize } = padding;
+  const { leaves } = shuffleSD({ hmacKey, hash, statements: nonMandatoryStatements, treeSize });
+  await writeFile(
+    baseDir + "addShuffle.json",
+    JSON.stringify({
+      nonMandatoryCount: nonMandatoryStatements.length,
+      treeSize,
+      totalLabels,
+      leaves: leaves.map((statement, slot) => statement === null ? { slot, dummy: true } : { slot, statement }),
+    }, null, 2),
+  );
 
   // DeriveSaltsSD: salts[i] = HMAC-Hash(saltSeed, uint64be(i)), first half
   const salts = deriveSalts(saltSeed, treeSize, hash);
@@ -115,9 +138,10 @@ async function commonSteps(hash) {
     }, null, 2),
   );
 
-  // Leaf hash j = H(0x00 || salts[j] || UTF-8(nonMandatory[j])), then the
-  // Merkle Tree Hash over the leaf hashes gives the root that gets signed.
-  const leafHashes = nonMandatoryStatements.map((statement, j) => leafHash(salts[j], statement, hash));
+  // Leaf hash j = H(0x00 || salts[j] || UTF-8(leaves[j])), where a dummy
+  // leaf has the empty statement, then the Merkle Tree Hash over the leaf
+  // hashes gives the root that gets signed.
+  const leafHashes = leaves.map((leaf, j) => leafHash(salts[j], leafStatement(leaf), hash));
   const merkleRoot = mth(leafHashes, hash);
   await writeFile(
     baseDir + "addMerkleData.json",
@@ -129,14 +153,14 @@ async function commonSteps(hash) {
   );
   console.log(`treeSize: ${treeSize}, merkleRoot: ${bytesToHex(merkleRoot)}`);
 
-  return { transformed, mandatory, hmacKey, saltSeed, treeSize, merkleRoot };
+  return { transformed, mandatory, hmacKey, saltSeed, treeSize, merkleRoot, totalLabels };
 }
 
 // Signature specific steps, for one suite
 async function signatureSteps(suite, common) {
   console.log(`Working on test case: ${suite.suiteName}`);
   const { hash } = suite;
-  const { transformed, mandatory, hmacKey, saltSeed, treeSize, merkleRoot } = common;
+  const { transformed, mandatory, hmacKey, saltSeed, treeSize, merkleRoot, totalLabels } = common;
   const baseDir = suiteDir(suite, exampleName);
   await mkdir(baseDir, { recursive: true });
   // Obtain key material and process into byte array format
@@ -207,9 +231,9 @@ async function signatureSteps(suite, common) {
   const signature = suite.sigAlg.sign(toSign, secretKey, { extraEntropy: false });
 
   // Components: signature, hmacKey, saltSeed, treeSize, merkleRoot,
-  // mandatoryPointers, behind the header bytes 0xd9, 0x5d, 0x12.
+  // mandatoryPointers, totalLabels, behind the header bytes 0xd9, 0x5d, 0x12.
   const baseProof = serializeBaseProofValue({
-    signature, hmacKey, saltSeed, treeSize, merkleRoot, mandatoryPointers,
+    signature, hmacKey, saltSeed, treeSize, merkleRoot, mandatoryPointers, totalLabels,
   });
   console.log(`Length of baseProof is ${baseProof.length} characters`);
 

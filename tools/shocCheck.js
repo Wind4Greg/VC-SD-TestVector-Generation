@@ -14,6 +14,10 @@
        input/SaltSeed384.json, salt seed length limits, the any-hash HMAC
        in lib/hashes.js, and proof values with 24-byte salts and 48-byte
        hashes round trip and are checked against the hash's lengths.
+    5. The keyed padding shuffle (shoc/shuffle.js, draft): ShuffleSD's
+       output, the padded shuffled label map, and an end-to-end subtree
+       proof whose leafIndexes are listed in the verifier's statement order.
+       Reordering leafIndexes makes root reconstruction fail.
 
     Exits non-zero if any check fails.
 */
@@ -24,7 +28,9 @@ import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
 import { createHmac as createHmacAnyHash } from '../lib/hashes.js'
 import { repoPath } from '../lib/paths.js'
 import { serializeProofValue } from '../lib/proofValue.js'
-import { createSubtreeProof, leafHash, mth } from '../shoc/merkle.js'
+import { createSubtreeProof, leafHash, mth, verifySubtreeProof } from '../shoc/merkle.js'
+import { leafIndexesForVerifier, leafStatement, shuffleSD, sortByLeafIndex } from '../shoc/shuffle.js'
+import { createShuffledIdLabelMapFunction } from '../lib/labelMaps.js'
 import {
   MAX_TREE_SIZE, parseBaseProofValue, parseDerivedProofValue,
   serializeBaseProofValue, serializeDerivedProofValue
@@ -101,7 +107,7 @@ const compressedLabelMap = new Map([[0, 2], [1, 0], [2, 1]])
 const mandatoryIndexes = [0, 2, 3]
 
 // 2. Round trips
-const base = { signature, hmacKey, saltSeed, treeSize, merkleRoot, mandatoryPointers }
+const base = { signature, hmacKey, saltSeed, treeSize, merkleRoot, mandatoryPointers, totalLabels: 8 }
 const baseProof = serializeBaseProofValue(base)
 const parsedBase = parseBaseProofValue(baseProof)
 check(Object.keys(base).every(k => same(parsedBase[k], base[k])), 'base proof value round trips')
@@ -121,13 +127,13 @@ const emptyDerived = { ...derived, treeSize: 0, leafIndexes: [], filteredSalts: 
 check(parseDerivedProofValue(serializeDerivedProofValue(emptyDerived)).treeSize === 0, 'empty tree derived proof accepted')
 
 // 3. Malformed proof values
-const baseArray = b => [b.signature, b.hmacKey, b.saltSeed, b.treeSize, b.merkleRoot, b.mandatoryPointers]
+const baseArray = b => [b.signature, b.hmacKey, b.saltSeed, b.treeSize, b.merkleRoot, b.mandatoryPointers, b.totalLabels]
 const badBase = (changes, description, header = 0x12) => check(
   throws(() => parseBaseProofValue(serializeProofValue(header, baseArray({ ...base, ...changes })))),
   `base: ${description} rejected`)
 badBase({}, 'old 0x10 header', 0x10)
 badBase({}, 'derived 0x13 header', 0x13)
-check(throws(() => parseBaseProofValue(serializeProofValue(0x12, baseArray(base).slice(0, 5)))), 'base: 5 components rejected')
+check(throws(() => parseBaseProofValue(serializeProofValue(0x12, baseArray(base).slice(0, 6)))), 'base: 6 components (no totalLabels) rejected')
 check(throws(() => parseBaseProofValue(baseProof.slice(1))), 'base: missing multibase prefix rejected')
 badBase({ saltSeed: saltSeed.slice(0, 15) }, '15-byte saltSeed')
 badBase({ saltSeed: new Uint8Array(33) }, '33-byte saltSeed')
@@ -137,6 +143,8 @@ badBase({ merkleRoot: merkleRoot.slice(0, 31) }, '31-byte merkleRoot')
 badBase({ hmacKey: hmacKey.slice(0, 16) }, '16-byte hmacKey')
 badBase({ mandatoryPointers: ['/issuer', 7] }, 'non-string mandatory pointer')
 badBase({ signature: 'not bytes' }, 'non-byte signature')
+badBase({ totalLabels: -1 }, 'negative totalLabels')
+badBase({ totalLabels: 2.5 }, 'non-integer totalLabels')
 
 const derivedArray = d => [d.signature, d.treeSize, d.leafIndexes, d.filteredSalts, d.subtreeProof,
   d.compressedLabelMap ?? compressedLabelMap, d.mandatoryIndexes]
@@ -148,7 +156,8 @@ badDerived({}, 'base 0x12 header', 0x12)
 check(throws(() => parseDerivedProofValue(serializeProofValue(0x13, derivedArray(derived).slice(0, 6)))), 'derived: 6 components rejected')
 badDerived({ treeSize: MAX_TREE_SIZE + 1 }, 'treeSize over the 2^24 policy bound')
 badDerived({}, 'treeSize over a configured bound of 8', 0x13, { maxTreeSize: 8 })
-badDerived({ leafIndexes: [1, 5, 4, 6] }, 'unsorted leafIndexes')
+check(same(parseDerivedProofValue(serializeDerivedProofValue({ ...derived, leafIndexes: [5, 1, 6, 4] })).leafIndexes, [5, 1, 6, 4]),
+  'derived: leafIndexes in any order accepted (the verifier\'s statement order)')
 badDerived({ leafIndexes: [1, 4, 4, 6] }, 'duplicate leafIndexes')
 badDerived({ leafIndexes: [1, 4, 5, 10] }, 'leafIndex equal to treeSize')
 badDerived({ leafIndexes: [1, 4, 5] }, 'fewer leafIndexes than salts')
@@ -196,7 +205,7 @@ check(parseDerivedProofValue(derivedProof, { maxTreeSize: 10 }).treeSize === 10,
   const leafHashes384 = statements.map((st, j) => leafHash(treeSalts384[j], st, hash))
   const root384 = mth(leafHashes384, hash)
   const proof384 = createSubtreeProof(treeSize, leafIndexes, leafHashes384, hash)
-  const base384 = { signature, hmacKey: key384, saltSeed: seed384, treeSize, merkleRoot: root384, mandatoryPointers }
+  const base384 = { signature, hmacKey: key384, saltSeed: seed384, treeSize, merkleRoot: root384, mandatoryPointers, totalLabels: 8 }
   const baseProof384 = serializeBaseProofValue(base384)
   const parsedBase384 = parseBaseProofValue(baseProof384, { hash })
   check(Object.keys(base384).every(k => same(parsedBase384[k], base384[k])), 'SHA-384 base proof value round trips')
@@ -231,6 +240,70 @@ check(parseDerivedProofValue(derivedProof, { maxTreeSize: 10 }).treeSize === 10,
     `SHA-384 derived: ${description} rejected`)
   badDerived384({ filteredSalts: [...derived384.filteredSalts.slice(0, 3), new Uint8Array(16)] }, '16-byte salt')
   badDerived384({ subtreeProof: [...proof384.slice(1), new Uint8Array(32)] }, '32-byte subtree proof value')
+}
+
+// 5. Keyed padding shuffle
+for (const hash of ['sha256', 'sha384']) {
+  const key = hash === 'sha256' ? hmacKey : hexToBytes(JSON.parse(await readFile(repoPath('input/HMACKey384.json'))).hmacKeyString)
+  const seed = hash === 'sha256' ? saltSeed : hexToBytes(JSON.parse(await readFile(repoPath('input/SaltSeed384.json'))).saltSeedString)
+  const real = ['_:b0 <p> "c" .\n', '_:b0 <p> "a" .\n', '_:b1 <q> "z" .\n', '_:b0 <p> "b" .\n', '_:b2 <r> _:b0 .\n']
+  const size = 12
+  const { leaves, positionOf } = shuffleSD({ hmacKey: key, hash, statements: real, treeSize: size })
+  check(leaves.length === size && leaves.filter(l => l === null).length === size - real.length,
+    `${hash} ShuffleSD: ${size} slots, ${size - real.length} of them dummies`)
+  check(real.every(st => leaves[positionOf.get(st)] === st) && new Set(leaves.filter(l => l !== null)).size === real.length,
+    `${hash} ShuffleSD: every statement in exactly one slot, positionOf agrees`)
+  check(same(shuffleSD({ hmacKey: key, hash, statements: [...real].reverse(), treeSize: size }).leaves, leaves),
+    `${hash} ShuffleSD: the order depends only on the key and the statements, not their input order`)
+  const otherKey = key.map(b => b ^ 1)
+  check(!same(shuffleSD({ hmacKey: otherKey, hash, statements: real, treeSize: size }).leaves, leaves),
+    `${hash} ShuffleSD: a different key gives a different order`)
+  const noPad = shuffleSD({ hmacKey: key, hash, statements: real, treeSize: real.length }).leaves
+  check(noPad.every(l => l !== null) && noPad.length === real.length, `${hash} ShuffleSD: treeSize = n gives a shuffle without dummies`)
+  check(throws(() => shuffleSD({ hmacKey: key, hash, statements: real, treeSize: real.length - 1 })), `${hash} ShuffleSD: treeSize < n rejected`)
+  check(throws(() => shuffleSD({ hmacKey: key, hash, statements: [...real, real[0]], treeSize: size })), `${hash} ShuffleSD: repeated statement rejected`)
+
+  // End to end: holder lists leafIndexes in the verifier's (sorted) order,
+  // verifier pairs, sorts by index and reconstructs the root.
+  const salts = deriveSalts(seed, size, hash)
+  const allLeafHashes = leaves.map((l, j) => leafHash(salts[j], leafStatement(l), hash))
+  const root = mth(allLeafHashes, hash)
+  const disclosed = [real[2], real[0], real[4]]
+  const idx = leafIndexesForVerifier(positionOf, disclosed)
+  const ascending = [...idx].sort((a, b) => a - b)
+  check(!same(idx, ascending), `${hash} the test disclosure's leafIndexes are not ascending`)
+  const proof = createSubtreeProof(size, ascending, allLeafHashes, hash)
+  const verifierStatements = [...disclosed].sort()
+  const saltsSent = idx.map(j => salts[j])
+  const reconstruct = indexes => {
+    const hashes = verifierStatements.map((st, i) => leafHash(saltsSent[i], st, hash))
+    const sorted = sortByLeafIndex(indexes, hashes)
+    return verifySubtreeProof(size, sorted.leafIndexes, sorted.leafHashes, proof, hash)
+  }
+  check(same(reconstruct(idx), root), `${hash} root reconstructed from leafIndexes in the verifier's order`)
+  const swapped = [idx[1], idx[0], ...idx.slice(2)]
+  check(!same(reconstruct(swapped), root), `${hash} swapping two leafIndexes breaks root reconstruction`)
+  check(leaves.some((l, j) => l === null && bytesToHex(allLeafHashes[j]) === bytesToHex(leafHash(salts[j], '', hash))),
+    `${hash} a dummy leaf hash is H(0x00 || salt)`)
+}
+
+// Padded shuffled label map
+{
+  const hmac = createHmacAnyHash({ key: hmacKey })
+  const canonicalIdMap = new Map([['x', 'c14n0'], ['y', 'c14n1'], ['z', 'c14n2']])
+  const silence = console.log
+  console.log = () => {} // the label map function logs each label
+  const plain = await createShuffledIdLabelMapFunction({ hmac })({ canonicalIdMap })
+  const unpadded = await createShuffledIdLabelMapFunction({ hmac, totalLabels: 3 })({ canonicalIdMap })
+  const padded = await createShuffledIdLabelMapFunction({ hmac, totalLabels: 16 })({ canonicalIdMap })
+  const tooFew = await createShuffledIdLabelMapFunction({ hmac, totalLabels: 2 })({ canonicalIdMap }).then(() => false, () => true)
+  console.log = silence
+  check(same(unpadded, plain), 'label map: totalLabels = n gives the same labels as no padding (BBS unchanged)')
+  const ranks = [...padded.values()].map(v => parseInt(v.slice(1)))
+  check(new Set(ranks).size === 3 && ranks.every(r => r >= 0 && r < 16), 'label map: padded ranks are distinct and in [0, totalLabels)')
+  const order = m => [...m.keys()].sort((a, b) => parseInt(m.get(a).slice(1)) - parseInt(m.get(b).slice(1))).join()
+  check(order(padded) === order(plain), 'label map: padding keeps the relative order of the real ranks')
+  check(tooFew, 'label map: totalLabels < number of blank nodes rejected')
 }
 
 console.log(`\n${passed} checks passed, ${failed} failed.`)

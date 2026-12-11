@@ -1,0 +1,5 @@
+{
+  "description": "Issuer-chosen padding for the SHoC keyed shuffle: treeSize is the padded leaf count (at least the number of non-mandatory statements) and totalLabels the padded blank node count (at least the number of blank nodes). Fixed per credential type in practice; set both to the real counts for a shuffle without padding.",
+  "treeSize": 32,
+  "totalLabels": 8
+}
