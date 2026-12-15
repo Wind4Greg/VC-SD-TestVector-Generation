@@ -8,8 +8,7 @@
     signature algorithm come first, and their outputs are shared by all the
     suites that use the same hash (see shoc/suites.js): the transformation,
     the salts derived from the salt seed, the leaf hashes and the Merkle root.
-    They are computed once per hash: SHA-256 for mldsa44-sd-2024,
-    slhdsa128-sd-2024 and falcon512-sd-2024, SHA-384 for mldsa65-sd-2024.
+    They are computed once per hash (see shoc/suites.js).
 
     Spec sections (VC-Data-Integrity): TransformSD, HashSD, MerkleizeSD,
     DeriveSaltsSD, MTH, SerializeBase-SHoC.

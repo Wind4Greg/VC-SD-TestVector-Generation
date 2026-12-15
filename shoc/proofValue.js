@@ -1,7 +1,6 @@
 /*
     Salted Hash of Claims (SHoC) proof values with Merkle tree aggregation
-    and salt seeds: mldsa44-sd-2024, slhdsa128-sd-2024, falcon512-sd-2024
-    (SHA-256) and mldsa65-sd-2024 (SHA-384).
+    and salt seeds, for the suites in shoc/suites.js.
 
     Spec sections (VC-Data-Integrity):
       https://w3c.github.io/vc-data-integrity/#SerializeBase-SHoC

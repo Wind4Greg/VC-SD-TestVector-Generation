@@ -158,79 +158,76 @@ badDerived({ compressedLabelMap: new Map([[0, new Uint8Array(32)]]) }, 'label ma
 badDerived({ mandatoryIndexes: [0, 'two'] }, 'non-integer mandatory index')
 check(parseDerivedProofValue(derivedProof, { maxTreeSize: 10 }).treeSize === 10, 'derived: treeSize equal to a configured bound accepted')
 
-// 4. SHA-384
-{
-  const hash = 'sha384'
-  const { saltSeedString: seed384String } = JSON.parse(await readFile(repoPath('input/SaltSeed384.json')))
-  const seed384 = hexToBytes(seed384String)
-  const { hmacKeyString: key384String } = JSON.parse(await readFile(repoPath('input/HMACKey384.json')))
-  const key384 = hexToBytes(key384String)
-  check(seed384.length === 48 && key384.length === 48, 'SHA-384 test salt seed and HMAC key are 48 bytes')
-  check(saltLength(hash) === 24, 'SHA-384 salt length is 24 bytes')
+// 4. SHA-384 and SHA-512
+for (const [hash, bits, len] of [['sha384', 384, 48], ['sha512', 512, 64]]) {
+  const seed = hexToBytes(JSON.parse(await readFile(repoPath(`input/SaltSeed${bits}.json`))).saltSeedString)
+  const key = hexToBytes(JSON.parse(await readFile(repoPath(`input/HMACKey${bits}.json`))).hmacKeyString)
+  check(seed.length === len && key.length === len, `SHA-${bits} test salt seed and HMAC key are ${len} bytes`)
+  check(saltLength(hash) === len / 2, `SHA-${bits} salt length is ${len / 2} bytes`)
 
-  const salts384 = deriveSalts(seed384, count, hash)
-  check(salts384.every((s, i) => {
+  const salts = deriveSalts(seed, count, hash)
+  check(salts.every((s, i) => {
     const counter = Buffer.alloc(8)
     counter.writeBigUInt64BE(BigInt(i))
-    return bytesToHex(s) === createHmac('sha384', Buffer.from(seed384)).update(counter).digest().subarray(0, 24).toString('hex')
-  }), 'deriveSalts matches node:crypto HMAC-SHA-384(saltSeed, uint64be(i))[0:24]')
-  check(bytesToHex(deriveSalts(seed384.slice(0, 32), 1, hash)[0]) !== bytesToHex(deriveSalts(seed384.slice(0, 32), 1)[0]),
-    'the same seed gives different salts for SHA-256 and SHA-384')
-  check(deriveSalts(seed384.slice(0, 24), 1, hash).length === 1, 'SHA-384: 24-byte seed accepted')
-  check(throws(() => deriveSalts(seed384.slice(0, 23), 1, hash)), 'SHA-384: 23-byte seed rejected')
-  check(throws(() => deriveSalts(new Uint8Array(49), 1, hash)), 'SHA-384: 49-byte seed rejected')
-  check(throws(() => deriveSalts(seed384, 1)), 'SHA-256: 48-byte seed rejected')
+    return bytesToHex(s) === createHmac(hash, Buffer.from(seed)).update(counter).digest().subarray(0, len / 2).toString('hex')
+  }), `deriveSalts matches node:crypto HMAC-SHA-${bits}(saltSeed, uint64be(i))[0:${len / 2}]`)
+  check(bytesToHex(deriveSalts(seed.slice(0, 32), 1, hash)[0]) !== bytesToHex(deriveSalts(seed.slice(0, 32), 1)[0]),
+    `the same seed gives different salts for SHA-256 and SHA-${bits}`)
+  check(deriveSalts(seed.slice(0, len / 2), 1, hash).length === 1, `SHA-${bits}: ${len / 2}-byte seed accepted`)
+  check(throws(() => deriveSalts(seed.slice(0, len / 2 - 1), 1, hash)), `SHA-${bits}: ${len / 2 - 1}-byte seed rejected`)
+  check(throws(() => deriveSalts(new Uint8Array(len + 1), 1, hash)), `SHA-${bits}: ${len + 1}-byte seed rejected`)
+  check(throws(() => deriveSalts(seed, 1)), `SHA-256: ${len}-byte seed rejected`)
 
   const message = new TextEncoder().encode('c14n0')
-  check(bytesToHex(await createHmacAnyHash({ key: key384, hash }).sign(message)) ===
-    createHmac('sha384', Buffer.from(key384)).update(message).digest('hex'), 'lib/hashes.js HMAC-SHA-384 matches node:crypto')
+  check(bytesToHex(await createHmacAnyHash({ key, hash }).sign(message)) ===
+    createHmac(hash, Buffer.from(key)).update(message).digest('hex'), `lib/hashes.js HMAC-SHA-${bits} matches node:crypto`)
   check(bytesToHex(await createHmacAnyHash({ key: hmacKey }).sign(message)) ===
     createHmac('sha256', Buffer.from(hmacKey)).update(message).digest('hex'), 'lib/hashes.js HMAC-SHA-256 matches node:crypto')
-  check(throws(() => createHmacAnyHash({ key: hmacKey, hash })), 'SHA-384 HMAC with a 32-byte key rejected')
+  check(throws(() => createHmacAnyHash({ key: hmacKey, hash })), `SHA-${bits} HMAC with a 32-byte key rejected`)
 
-  console.log('Test values, salt seed from input/SaltSeed384.json:')
-  for (let i = 0; i < 3; i++) console.log(`  salts[${i}] = ${bytesToHex(salts384[i])}`)
+  console.log(`Test values, salt seed from input/SaltSeed${bits}.json:`)
+  for (let i = 0; i < 3; i++) console.log(`  salts[${i}] = ${bytesToHex(salts[i])}`)
 
   // Proof values: 10 statements, leaves 1, 4, 5, 6 disclosed, as above
-  const treeSalts384 = deriveSalts(seed384, treeSize, hash)
-  const leafHashes384 = statements.map((st, j) => leafHash(treeSalts384[j], st, hash))
-  const root384 = mth(leafHashes384, hash)
-  const proof384 = createSubtreeProof(treeSize, leafIndexes, leafHashes384, hash)
-  const base384 = { signature, hmacKey: key384, saltSeed: seed384, treeSize, merkleRoot: root384, mandatoryPointers }
-  const baseProof384 = serializeBaseProofValue(base384)
-  const parsedBase384 = parseBaseProofValue(baseProof384, { hash })
-  check(Object.keys(base384).every(k => same(parsedBase384[k], base384[k])), 'SHA-384 base proof value round trips')
-  check(throws(() => parseBaseProofValue(baseProof384)), 'SHA-384 base proof value rejected when parsed as SHA-256')
-  check(throws(() => parseBaseProofValue(baseProof, { hash })), 'SHA-256 base proof value rejected when parsed as SHA-384')
+  const treeSalts = deriveSalts(seed, treeSize, hash)
+  const leafHashes = statements.map((st, j) => leafHash(treeSalts[j], st, hash))
+  const root = mth(leafHashes, hash)
+  const proof = createSubtreeProof(treeSize, leafIndexes, leafHashes, hash)
+  const base = { signature, hmacKey: key, saltSeed: seed, treeSize, merkleRoot: root, mandatoryPointers }
+  const baseProofValue = serializeBaseProofValue(base)
+  const parsedBase = parseBaseProofValue(baseProofValue, { hash })
+  check(Object.keys(base).every(k => same(parsedBase[k], base[k])), `SHA-${bits} base proof value round trips`)
+  check(throws(() => parseBaseProofValue(baseProofValue)), `SHA-${bits} base proof value rejected when parsed as SHA-256`)
+  check(throws(() => parseBaseProofValue(baseProof, { hash })), `SHA-256 base proof value rejected when parsed as SHA-${bits}`)
 
-  const derived384 = {
+  const derived = {
     signature,
     treeSize,
     leafIndexes,
-    filteredSalts: leafIndexes.map(j => treeSalts384[j]),
-    subtreeProof: proof384,
+    filteredSalts: leafIndexes.map(j => treeSalts[j]),
+    subtreeProof: proof,
     labelMap,
     mandatoryIndexes
   }
-  const derivedProof384 = serializeDerivedProofValue(derived384)
-  const parsedDerived384 = parseDerivedProofValue(derivedProof384, { hash })
-  check(same(parsedDerived384.salts, derived384.filteredSalts) && same(parsedDerived384.subtreeProof, proof384) &&
-    parsedDerived384.salts.every(x => x.length === 24) && parsedDerived384.subtreeProof.every(x => x.length === 48),
-  'SHA-384 derived proof value round trips with 24-byte salts and 48-byte proof values')
-  check(throws(() => parseDerivedProofValue(derivedProof384)), 'SHA-384 derived proof value rejected when parsed as SHA-256')
-  check(throws(() => parseDerivedProofValue(derivedProof, { hash })), 'SHA-256 derived proof value rejected when parsed as SHA-384')
+  const derivedProofValue = serializeDerivedProofValue(derived)
+  const parsedDerived = parseDerivedProofValue(derivedProofValue, { hash })
+  check(same(parsedDerived.salts, derived.filteredSalts) && same(parsedDerived.subtreeProof, proof) &&
+    parsedDerived.salts.every(x => x.length === len / 2) && parsedDerived.subtreeProof.every(x => x.length === len),
+  `SHA-${bits} derived proof value round trips with ${len / 2}-byte salts and ${len}-byte proof values`)
+  check(throws(() => parseDerivedProofValue(derivedProofValue)), `SHA-${bits} derived proof value rejected when parsed as SHA-256`)
+  check(throws(() => parseDerivedProofValue(derivedProof, { hash })), `SHA-256 derived proof value rejected when parsed as SHA-${bits}`)
 
-  const badBase384 = (changes, description) => check(
-    throws(() => parseBaseProofValue(serializeProofValue(0x12, baseArray({ ...base384, ...changes })), { hash })),
-    `SHA-384 base: ${description} rejected`)
-  badBase384({ hmacKey }, '32-byte hmacKey')
-  badBase384({ merkleRoot }, '32-byte merkleRoot')
-  badBase384({ saltSeed: seed384.slice(0, 23) }, '23-byte saltSeed')
-  const badDerived384 = (changes, description) => check(
-    throws(() => parseDerivedProofValue(serializeProofValue(0x13, derivedArray({ ...derived384, ...changes })), { hash })),
-    `SHA-384 derived: ${description} rejected`)
-  badDerived384({ filteredSalts: [...derived384.filteredSalts.slice(0, 3), new Uint8Array(16)] }, '16-byte salt')
-  badDerived384({ subtreeProof: [...proof384.slice(1), new Uint8Array(32)] }, '32-byte subtree proof value')
+  const badBase = (changes, description) => check(
+    throws(() => parseBaseProofValue(serializeProofValue(0x12, baseArray({ ...base, ...changes })), { hash })),
+    `SHA-${bits} base: ${description} rejected`)
+  badBase({ hmacKey }, '32-byte hmacKey')
+  badBase({ merkleRoot }, '32-byte merkleRoot')
+  badBase({ saltSeed: seed.slice(0, len / 2 - 1) }, `${len / 2 - 1}-byte saltSeed`)
+  const badDerived = (changes, description) => check(
+    throws(() => parseDerivedProofValue(serializeProofValue(0x13, derivedArray({ ...derived, ...changes })), { hash })),
+    `SHA-${bits} derived: ${description} rejected`)
+  badDerived({ filteredSalts: [...derived.filteredSalts.slice(0, 3), new Uint8Array(16)] }, '16-byte salt')
+  badDerived({ subtreeProof: [...proof.slice(1), new Uint8Array(32)] }, '32-byte subtree proof value')
 }
 
 console.log(`\n${passed} checks passed, ${failed} failed.`)
