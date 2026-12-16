@@ -1,6 +1,6 @@
 # Spec follow-ups (loose ends)
 
-Open items across the spec repositories that aren't tracked in [shoc/SPEC_ISSUES.md](shoc/SPEC_ISSUES.md) or [bbs/SPEC_ISSUES.md](bbs/SPEC_ISSUES.md). Last updated 2026-12-11. Done: w3c/vc-data-integrity#390 closed 2026-12-11 (fixed by #392); the leakage analysis links in #386 point to `main`.
+Open items across the spec repositories that aren't tracked in [shoc/SPEC_ISSUES.md](shoc/SPEC_ISSUES.md) or [bbs/SPEC_ISSUES.md](bbs/SPEC_ISSUES.md). Last updated 2026-12-16. Done: w3c/vc-data-integrity#390 closed 2026-12-11 (fixed by #392); the leakage analysis links in #386 point to `main`; the `proofEncoding` rename (below).
 
 ## proofEncoding: `base64` → `base64url`
 
@@ -11,9 +11,9 @@ This comes from w3c/vc-di-quantum-resistant#53, question 1. The reply on 2026-12
 
 | Item | Status | Next step |
 |---|---|---|
-| VC-DI: "Proof Encodings" section and the rename | PR w3c/vc-data-integrity#394 is open (branch `proof-encoding-base64url`) | Get it reviewed and merged |
-| QR spec: set `proofEncoding` to `base64url`, and describe `proofValue` with the new section | PR w3c/vc-di-quantum-resistant#66 is open (branch `proof-encoding-base64url`, c401ad0) | Merge after #394: its links point to `VC-DATA-INTEGRITY-1.1#proof-encodings`, which only exists once #394 merges |
-| Close vc-di-quantum-resistant#53 | Waiting | Close it once both PRs are merged, but first answer question 2 (below) |
+| VC-DI: "Proof Encodings" section and the rename | Done: w3c/vc-data-integrity#394 merged 2026-12-16 (`5151aec`) | None |
+| QR spec: set `proofEncoding` to `base64url`, and describe `proofValue` with the new section | Done: w3c/vc-di-quantum-resistant#66 merged 2026-12-14 | None |
+| Close vc-di-quantum-resistant#53 | Question 1 is done | Answer question 2 (below) first, then close it |
 
 ## Unanswered questions
 
