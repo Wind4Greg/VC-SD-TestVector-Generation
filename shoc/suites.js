@@ -14,7 +14,7 @@
     reproducible; both are the hash output length.
 */
 /* eslint-disable camelcase -- @noble/post-quantum export names */
-import { ml_dsa44, ml_dsa65 } from '@noble/post-quantum/ml-dsa.js'
+import { ml_dsa44, ml_dsa65, ml_dsa87 } from '@noble/post-quantum/ml-dsa.js'
 import { slh_dsa_sha2_128s } from '@noble/post-quantum/slh-dsa.js'
 import { falcon512padded } from '@noble/post-quantum/falcon.js'
 import { repoPath } from '../lib/paths.js'
@@ -30,6 +30,11 @@ export const hashSettings = {
     hmacKeyFile: repoPath('input/HMACKey384.json'),
     saltSeedFile: repoPath('input/SaltSeed384.json'),
     commonDir: example => repoPath(`shoc/output/common-sha384/${example}/`)
+  },
+  sha512: {
+    hmacKeyFile: repoPath('input/HMACKey512.json'),
+    saltSeedFile: repoPath('input/SaltSeed512.json'),
+    commonDir: example => repoPath(`shoc/output/common-sha512/${example}/`)
   }
 }
 
@@ -61,6 +66,13 @@ export const suites = [
     keyFile: repoPath('input/KeysMLDSA.json'),
     keyName: 'mldsa65',
     sigAlg: ml_dsa65
+  },
+  {
+    suiteName: 'mldsa87-sd-2024',
+    hash: 'sha512',
+    keyFile: repoPath('input/KeysMLDSA.json'),
+    keyName: 'mldsa87',
+    sigAlg: ml_dsa87
   }
 ]
 

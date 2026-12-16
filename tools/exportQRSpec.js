@@ -20,11 +20,9 @@
     Per-suite outputs are split into parts common to the suites that share
     a hash and signature-specific parts (proofHash, toSign, signature). The
     script checks that the common parts really are identical within each
-    hash group and exits non-zero if they are not. SHA-256 suites
-    (mldsa44-sd-2024, slhdsa128-sd-2024, falcon512-sd-2024) share
-    pqc-sd/common-outputs/; SHA-384 suites (mldsa65-sd-2024) share
-    pqc-sd/common-outputs-sha384/. The signature-specific files hold every
-    suite.
+    hash group and exits non-zero if they are not. SHA-256 suites share
+    pqc-sd/common-outputs/, others pqc-sd/common-outputs-<hash>/. The
+    signature-specific files hold every suite.
 */
 import { mkdir, readFile, writeFile, copyFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -38,7 +36,8 @@ const SUITES = suites.map(s => s.suiteName)
 // Per hash: the inputs to export and the spec directory for common outputs
 const hashExports = {
   sha256: { inputs: ['SaltSeed.json'], commonOut: 'pqc-sd/common-outputs', commonIn: 'common' },
-  sha384: { inputs: ['SaltSeed384.json', 'HMACKey384.json'], commonOut: 'pqc-sd/common-outputs-sha384', commonIn: 'common-sha384' }
+  sha384: { inputs: ['SaltSeed384.json', 'HMACKey384.json'], commonOut: 'pqc-sd/common-outputs-sha384', commonIn: 'common-sha384' },
+  sha512: { inputs: ['SaltSeed512.json', 'HMACKey512.json'], commonOut: 'pqc-sd/common-outputs-sha512', commonIn: 'common-sha512' }
 }
 
 const { values } = parseArgs({

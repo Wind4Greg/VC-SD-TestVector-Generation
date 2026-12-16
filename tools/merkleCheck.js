@@ -283,13 +283,12 @@ check(decompositionOk, 'n=1..2000: perfect subtree sizes are the set bits of tre
   console.log(`Sparse check: 2^24 leaves, 3 disclosed, proof length ${proofLength}, verified in ${ms.toFixed(1)} ms.`)
 }
 
-// 7. SHA-384
-{
-  const hash = 'sha384'
+// 7. SHA-384 and SHA-512
+for (const [hash, bits, len] of [['sha384', 384, 48], ['sha512', 512, 64]]) {
   // Independent reference: RFC 9162-style MTH over the raw leaf data
   // (salt || statement), written directly on node:crypto.
   const nodeHash = (...parts) => {
-    const h = createHash('sha384')
+    const h = createHash(hash)
     for (const p of parts) h.update(p)
     return new Uint8Array(h.digest())
   }
@@ -301,52 +300,52 @@ check(decompositionOk, 'n=1..2000: perfect subtree sizes are the set bits of tre
     return nodeHash(Uint8Array.of(1), referenceMth(raw.slice(0, k)), referenceMth(raw.slice(k)))
   }
 
-  check(sameBytes(mth([], hash), nodeHash()), 'sha384 n=0: MTH is SHA-384 of the empty input')
+  check(sameBytes(mth([], hash), nodeHash()), `sha${bits} n=0: MTH is SHA-${bits} of the empty input`)
   let sameRoots = true
   for (let n = 0; n <= 100; n++) {
     const leaves = makeLeaves(n, hash)
-    if (n > 0 && leaves.leafHashes.some(h => h.length !== 48)) sameRoots = false
+    if (n > 0 && leaves.leafHashes.some(h => h.length !== len)) sameRoots = false
     if (!sameBytes(mth(leaves.leafHashes, hash), referenceMth(leaves.rawData))) sameRoots = false
   }
-  check(sameRoots, 'sha384 n=0..100: 48-byte leaf hashes, roots match the node:crypto reference')
+  check(sameRoots, `sha${bits} n=0..100: ${len}-byte leaf hashes, roots match the node:crypto reference`)
 
   // Spec-side checks: every subset for small trees, random subsets for larger
-  let sha384Cases = 0
+  let cases = 0
   for (let n = 1; n <= 10; n++) {
     const leaves = makeLeaves(n, hash)
     for (let mask = 0; mask < 2 ** n; mask++) {
       const selected = [...Array(n).keys()].filter(j => mask & (1 << j))
       checkCase(n, selected, leaves, hash)
-      sha384Cases++
+      cases++
     }
   }
   for (const n of [20, 33, 100, 257]) {
     const leaves = makeLeaves(n, hash)
     for (let i = 0; i < 20; i++) {
       checkCase(n, randomSubset(n), leaves, hash)
-      sha384Cases++
+      cases++
     }
   }
-  console.log(`Checked ${sha384Cases} SHA-384 (treeSize, leafIndexes) cases.`)
+  console.log(`Checked ${cases} SHA-${bits} (treeSize, leafIndexes) cases.`)
 
-  // Tamper checks, and SHA-256 and SHA-384 trees don't mix
+  // Tamper checks, and SHA-256 and SHA-384 / SHA-512 trees don't mix
   const n = 20
   const selected = [0, 1, 8, 13, 14, 15] // as in the employ test vectors
   const leaves = makeLeaves(n, hash)
   const proof = createSubtreeProof(n, selected, leaves.leafHashes, hash)
   const root = mth(leaves.leafHashes, hash)
   const disclosed = selected.map(j => leaves.leafHashes[j])
-  check(proof.length === 6 && proof.every(p => p.length === 48), 'sha384 n=20: six 48-byte proof values')
+  check(proof.length === 6 && proof.every(p => p.length === len), `sha${bits} n=20: six ${len}-byte proof values`)
   const badLeaves = disclosed.slice()
   badLeaves[2] = leafHash(leaves.salts[8], 'tampered statement', hash)
-  check(!sameBytes(verifySubtreeProof(n, selected, badLeaves, proof, hash), root), 'sha384: tampered disclosed leaf gives a different root')
+  check(!sameBytes(verifySubtreeProof(n, selected, badLeaves, proof, hash), root), `sha${bits}: tampered disclosed leaf gives a different root`)
   const badProof = proof.slice()
   badProof[3] = badProof[3].slice()
   badProof[3][0] ^= 1
-  check(!sameBytes(verifySubtreeProof(n, selected, disclosed, badProof, hash), root), 'sha384: tampered proof value gives a different root')
-  check(throws(() => verifySubtreeProof(n, selected, disclosed, proof.slice(1), hash)), 'sha384: missing proof value rejected')
+  check(!sameBytes(verifySubtreeProof(n, selected, disclosed, badProof, hash), root), `sha${bits}: tampered proof value gives a different root`)
+  check(throws(() => verifySubtreeProof(n, selected, disclosed, proof.slice(1), hash)), `sha${bits}: missing proof value rejected`)
   check(!sameBytes(verifySubtreeProof(n, selected, disclosed, proof, 'sha256'), root),
-    'sha384 proof verified with SHA-256 does not give the root')
+    `sha${bits} proof verified with SHA-256 does not give the root`)
   const sha256Leaves = makeLeaves(n)
   check(!sameBytes(mth(sha256Leaves.leafHashes), root) && mth(sha256Leaves.leafHashes).length === 32,
     'SHA-256 tree of the same statements has a different, 32-byte root')

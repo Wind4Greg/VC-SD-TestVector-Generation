@@ -9,8 +9,7 @@
 
     The hash function is the cryptosuite's hash, passed by name ('sha256',
     'sha384', ...) as the last argument of each function that hashes. It
-    defaults to SHA-256, used by mldsa44-sd-2024, slhdsa128-sd-2024 and
-    falcon512-sd-2024; mldsa65-sd-2024 uses SHA-384.
+    defaults to SHA-256; see shoc/suites.js for each suite's hash.
 
     Ranges of leaves are half-open, [a, b). Every recursion splits a range of
     more than one leaf at the largest power of two strictly less than its

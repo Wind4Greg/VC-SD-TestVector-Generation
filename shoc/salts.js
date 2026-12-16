@@ -3,14 +3,14 @@
     https://w3c.github.io/vc-data-integrity/#DeriveSaltsSD
 
     salts[i] is the first L bytes of HMAC-Hash(saltSeed, uint64be(i)), where
-    Hash is the cryptosuite's hash and L is half its output length: 16 bytes
-    for SHA-256, 24 bytes for SHA-384. Used by the issuer when creating the
-    base proof and by the holder when creating a derived proof. Verifiers
+    Hash is the cryptosuite's hash and L is half its output length: 16, 24 or
+    32 bytes for SHA-256, SHA-384 or SHA-512. Used by the issuer when creating
+    the base proof and by the holder when creating a derived proof. Verifiers
     never derive salts; they use the salts carried in the derived proof.
 
-    Salt seed length: from half to all of the hash output length (16-32 bytes
-    for SHA-256, 24-48 bytes for SHA-384). The spec currently says 16-32
-    bytes for every hash; see SPEC_ISSUES.md #5.
+    Salt seed length: from half to all of the hash output length (16-32,
+    24-48 or 32-64 bytes). The spec currently says 16-32 bytes for every hash;
+    see SPEC_ISSUES.md #5.
 */
 import { hmac } from '@noble/hashes/hmac.js'
 import { getHash } from '../lib/hashes.js'
